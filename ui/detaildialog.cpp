@@ -3,6 +3,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QListWidget>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -24,7 +25,7 @@ DetailDialog::DetailDialog(const QJsonObject &r, const QList<QJsonObject> &toget
 	form->setLabelAlignment(Qt::AlignRight);
 	form->addRow(T("Program") + ":", value(programName(r), this));
 	if (!r.value("exe").toString().isEmpty()) {
-		form->addRow(T("Program file") + ":", value(r.value("exe").toString(), this));
+		form->addRow(T("Path") + ":", value(r.value("exe").toString(), this));
 	}
 	if (!r.value("package").toString().isEmpty()) {
 		form->addRow(T("Package") + ":", value(r.value("package").toString(), this));
@@ -40,9 +41,11 @@ DetailDialog::DetailDialog(const QJsonObject &r, const QList<QJsonObject> &toget
 	const QString proto = r.value("proto").toString();
 	const QString use = portUse(port, proto);
 	form->addRow(T("Port") + ":", value(QString("%1/%2").arg(port).arg(proto) + (use.isEmpty() ? QString() : "  " + use), this));
-	form->addRow(T("Times") + ":", value(QString::number((qint64)r.value("count").toDouble()), this));
-	form->addRow(T("First") + ":", value(when((qint64)r.value("first").toDouble()), this));
-	form->addRow(T("Last") + ":", value(when((qint64)r.value("last").toDouble()), this));
+	/* Times, first and last on one line: the window stays short. */
+	form->addRow(T("Times") + ":", value(QString("%1　　%2: %3　　%4: %5")
+		.arg((qint64)r.value("count").toDouble())
+		.arg(T("First"), when((qint64)r.value("first").toDouble()))
+		.arg(T("Last"), when((qint64)r.value("last").toDouble())), this));
 	if (!together.isEmpty()) {
 		QStringList names;
 		for (const QJsonObject &o : together) {
@@ -51,12 +54,13 @@ DetailDialog::DetailDialog(const QJsonObject &r, const QList<QJsonObject> &toget
 			}
 		}
 		if (!names.isEmpty()) {
-			QStringList shown = names.mid(0, 12);
-			if (names.size() > 12) {
-				shown << (japanese() ? QString("ほか %1 か所").arg(names.size() - 12)
-				                     : QString("and %1 more").arg(names.size() - 12));
-			}
-			form->addRow(T("At the same time") + ":", value(shown.join('\n'), this));
+			/* In a box of its own that scrolls: a web page can reach dozens. */
+			auto *list = new QListWidget(this);
+			list->addItems(names);
+			list->setSelectionMode(QAbstractItemView::NoSelection);
+			const int row = list->sizeHintForRow(0) > 0 ? list->sizeHintForRow(0) : 18;
+			list->setFixedHeight(row * qMin(6, (int)names.size()) + 2 * list->frameWidth() + 2);
+			form->addRow(QString("%1 (%2):").arg(T("At the same time")).arg(names.size()), list);
 		}
 	}
 	layout->addLayout(form);
