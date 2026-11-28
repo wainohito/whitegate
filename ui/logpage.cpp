@@ -1,18 +1,27 @@
 #include "logpage.h"
 
+#include <QDateTime>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMap>
 #include <QPushButton>
+#include <QSet>
+#include <QSettings>
 #include <QSplitter>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include "detaildialog.h"
 #include "words.h"
+
+/* Places first reached within this many seconds of the one before belong
+ * to the same moment: a page and the images, fonts and ads it loads. */
+static const qint64 TOGETHER_SECS = 3;
 
 LogPage::LogPage(const QString &kind, QWidget *parent) : QWidget(parent), m_kind(kind) {
 	auto *layout = new QVBoxLayout(this);
+	layout->setContentsMargins(6, 6, 6, 6);
 	m_empty = new QLabel(T("No records yet. Use the computer for a while and they appear here."), this);
 	m_empty->setWordWrap(true);
 	layout->addWidget(m_empty);
@@ -21,51 +30,63 @@ LogPage::LogPage(const QString &kind, QWidget *parent) : QWidget(parent), m_kind
 	m_programs = new QTreeWidget(split);
 	m_programs->setHeaderLabels({ kind == "app" ? T("App") : T("Program"), T("Talked to") });
 	m_programs->setRootIsDecorated(false);
-	m_programs->setIconSize(QSize(24, 24));
+	m_programs->setUniformRowHeights(true);
+	m_programs->setIconSize(QSize(16, 16));
+	m_programs->header()->setStretchLastSection(false);
 	m_programs->header()->setSectionResizeMode(0, QHeaderView::Stretch);
 	m_programs->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
 
 	auto *right = new QWidget(split);
 	auto *rl = new QVBoxLayout(right);
 	rl->setContentsMargins(0, 0, 0, 0);
+	rl->setSpacing(4);
 	m_about = new QLabel(T("Choose an app on the left to see where it talked to."), right);
 	m_about->setWordWrap(true);
 	m_about->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	rl->addWidget(m_about);
 	m_places = new QTreeWidget(right);
 	m_places->setHeaderLabels({ T("Place"), T("Where"), T("For"), T("Direction"), T("Times"), T("Last") });
-	m_places->setRootIsDecorated(false);
-	m_places->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-	for (int c = 1; c < 6; c++) {
-		m_places->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+	m_places->setUniformRowHeights(true);
+	m_places->setAllColumnsShowFocus(true);
+	/* Every column can be dragged wider or narrower; the widths are kept. */
+	m_places->header()->setSectionResizeMode(QHeaderView::Interactive);
+	m_places->header()->setStretchLastSection(true);
+	const QList<int> widths = { 210, 96, 136, 40, 40 };
+	for (int c = 0; c < widths.size(); c++) {
+		m_places->setColumnWidth(c, widths[c]);
 	}
-	rl->addWidget(m_places);
+	QSettings st;
+	m_places->header()->restoreState(st.value("columns/places-" + kind).toByteArray());
+	rl->addWidget(m_places, 1);
 	auto *buttons = new QHBoxLayout;
+	auto *hint = new QLabel(T("Double-click a place for its details."), right);
+	QFont small = hint->font();
+	small.setPointSizeF(small.pointSizeF() * 0.9);
+	hint->setFont(small);
+	buttons->addWidget(hint);
 	buttons->addStretch();
-	m_ask = new QPushButton(T("Ask an AI what this is…"), right);
-	m_ask->setEnabled(false);
-	buttons->addWidget(m_ask);
+	m_details = new QPushButton(T("Details…"), right);
+	m_details->setEnabled(false);
+	buttons->addWidget(m_details);
 	rl->addLayout(buttons);
 	split->setStretchFactor(0, 2);
 	split->setStretchFactor(1, 5);
-	m_programs->setMinimumWidth(240);
-	split->setSizes({ 280, 760 });
+	split->setSizes({ 240, 600 });
 	layout->addWidget(split, 1);
 
 	connect(m_programs, &QTreeWidget::itemSelectionChanged, this, [this] { showProgram(); });
 	connect(m_places, &QTreeWidget::itemSelectionChanged, this, [this] {
-		m_ask->setEnabled(!m_places->selectedItems().isEmpty());
+		m_details->setEnabled(m_places->currentItem() != nullptr);
 	});
-	connect(m_places, &QTreeWidget::itemDoubleClicked, this, [this] {
-		if (askAi && !chosenRecord().isEmpty()) {
-			askAi(chosenRecord());
-		}
+	connect(m_places, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
+		showDetails(item);
 	});
-	connect(m_ask, &QPushButton::clicked, this, [this] {
-		if (askAi && !chosenRecord().isEmpty()) {
-			askAi(chosenRecord());
-		}
-	});
+	connect(m_details, &QPushButton::clicked, this, [this] { showDetails(m_places->currentItem()); });
+}
+
+LogPage::~LogPage() {
+	QSettings st;
+	st.setValue("columns/places-" + m_kind, m_places->header()->saveState());
 }
 
 static bool belongs(const QJsonObject &r, const QString &kind) {
@@ -84,7 +105,6 @@ void LogPage::setRecords(const QJsonArray &all) {
 			m_records.append(v);
 		}
 	}
-	/* One row per program: how many places, most recent first. */
 	QMap<QString, QJsonObject> first;
 	QMap<QString, int> places;
 	QMap<QString, qint64> last;
@@ -101,98 +121,141 @@ void LogPage::setRecords(const QJsonArray &all) {
 	std::sort(apps.begin(), apps.end(), [&](const QString &a, const QString &b) {
 		return last.value(a) > last.value(b);
 	});
+	m_programs->blockSignals(true);
 	m_programs->clear();
 	QTreeWidgetItem *select = nullptr;
 	for (const QString &app : apps) {
 		auto *item = new QTreeWidgetItem(m_programs);
 		item->setText(0, programName(first.value(app)));
 		item->setIcon(0, programIcon(first.value(app)));
-		item->setText(1, QString("%1 %2").arg(places.value(app)).arg(T("places")));
+		item->setText(1, QString::number(places.value(app)));
+		item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, Qt::UserRole, app);
 		if (app == keep) {
 			select = item;
 		}
 	}
+	m_programs->blockSignals(false);
 	m_empty->setVisible(apps.isEmpty());
+	if (!select && m_programs->topLevelItemCount() > 0) {
+		select = m_programs->topLevelItem(0);
+	}
 	if (select) {
 		m_programs->setCurrentItem(select);
-	} else if (m_programs->topLevelItemCount() > 0 && keep.isEmpty()) {
-		m_programs->setCurrentItem(m_programs->topLevelItem(0));
 	}
 	showProgram();
 }
 
+static void fillRow(QTreeWidgetItem *item, const QJsonObject &r) {
+	const QString proto = r.value("proto").toString();
+	const int port = r.value("port").toInt();
+	const QString use = portUse(port, proto);
+	item->setText(0, peerName(r));
+	item->setToolTip(0, r.value("ip").toString());
+	item->setText(1, placeOf(r));
+	item->setText(2, use.isEmpty() ? QString("%1/%2").arg(port).arg(proto) : use);
+	item->setToolTip(2, QString("%1/%2").arg(port).arg(proto));
+	item->setText(3, r.value("dir").toString() == "in" ? T("In") : T("Out"));
+	item->setText(4, QString::number((qint64)r.value("count").toDouble()));
+	item->setTextAlignment(4, Qt::AlignRight | Qt::AlignVCenter);
+	item->setText(5, when((qint64)r.value("last").toDouble()));
+}
+
 void LogPage::showProgram() {
-	const QString keepPlace = m_places->currentItem() ? m_places->currentItem()->data(0, Qt::UserRole).toString() : QString();
 	m_places->clear();
+	m_rows.clear();
+	m_groups.clear();
 	QTreeWidgetItem *cur = m_programs->currentItem();
 	if (!cur) {
 		m_about->setText(T("Choose an app on the left to see where it talked to."));
-		m_ask->setEnabled(false);
+		m_details->setEnabled(false);
 		return;
 	}
 	const QString app = cur->data(0, Qt::UserRole).toString();
-	QList<QJsonObject> rows;
 	for (const auto &v : m_records) {
 		if (v.toObject().value("app").toString() == app) {
-			rows << v.toObject();
+			m_rows << v.toObject();
 		}
 	}
-	std::sort(rows.begin(), rows.end(), [](const QJsonObject &a, const QJsonObject &b) {
-		return a.value("last").toDouble() > b.value("last").toDouble();
+	/* In the order first reached, so each moment's places stay together. */
+	std::sort(m_rows.begin(), m_rows.end(), [](const QJsonObject &a, const QJsonObject &b) {
+		return a.value("first").toDouble() < b.value("first").toDouble();
 	});
-	if (!rows.isEmpty()) {
-		const QJsonObject &r = rows.first();
+	if (!m_rows.isEmpty()) {
+		const QJsonObject &r = m_rows.first();
 		QStringList about;
 		about << "<b>" + programName(r).toHtmlEscaped() + "</b>";
-		if (!r.value("exe").toString().isEmpty()) {
-			about << T("Program file") + ": " + r.value("exe").toString().toHtmlEscaped();
-		}
 		if (!r.value("package").toString().isEmpty()) {
 			about << T("Package") + ": " + r.value("package").toString().toHtmlEscaped();
+		} else if (!r.value("exe").toString().isEmpty()) {
+			about << r.value("exe").toString().toHtmlEscaped();
 		}
-		if (!r.value("unit").toString().isEmpty()) {
-			about << T("Service name") + ": " + r.value("unit").toString().toHtmlEscaped();
-		}
-		m_about->setText(about.join("<br>"));
+		m_about->setText(about.join("  "));
 	}
-	QTreeWidgetItem *select = nullptr;
-	for (int i = 0; i < rows.size(); i++) {
-		const QJsonObject &r = rows[i];
-		auto *item = new QTreeWidgetItem(m_places);
-		const QString proto = r.value("proto").toString();
-		const int port = r.value("port").toInt();
-		const QString use = portUse(port, proto);
-		item->setText(0, peerName(r));
-		item->setToolTip(0, r.value("ip").toString());
-		item->setText(1, placeOf(r));
-		item->setText(2, use.isEmpty() ? QString("%1/%2").arg(port).arg(proto) : use);
-		item->setToolTip(2, QString("%1/%2").arg(port).arg(proto));
-		item->setText(3, r.value("dir").toString() == "in" ? T("In") : T("Out"));
-		item->setText(4, QString::number((qint64)r.value("count").toDouble()));
-		item->setText(5, when((qint64)r.value("last").toDouble()));
-		const QString key = peerName(r) + "|" + QString::number(port) + "|" + proto + "|" + r.value("dir").toString();
-		item->setData(0, Qt::UserRole, key);
-		item->setData(1, Qt::UserRole, i);
-		if (key == keepPlace) {
-			select = item;
+	/* Moments: a place, and the ones first reached a few seconds after. */
+	qint64 start = -1000000;
+	for (int i = 0; i < m_rows.size(); i++) {
+		const qint64 t = (qint64)m_rows[i].value("first").toDouble();
+		if (m_groups.isEmpty() || t - start > TOGETHER_SECS || m_rows[i].value("dir").toString() == "in") {
+			m_groups.append(QList<int>{ i });
+			start = t;
+		} else {
+			m_groups.last().append(i);
+			start = t; /* a page that keeps loading stays one moment */
 		}
 	}
-	m_placesRows = rows;
-	if (!select && m_places->topLevelItemCount() > 0) {
-		select = m_places->topLevelItem(0); /* so "Ask an AI" works at once */
+	/* Newest moment first. A moment of several places is a row of its own
+	 * ("07:39:12  www.example.com and 24 more"), the places under it: which
+	 * of them was the page itself can't be told (it is encrypted), but the
+	 * time and the first name say when and roughly what. */
+	for (int g = m_groups.size() - 1; g >= 0; g--) {
+		const QList<int> &group = m_groups[g];
+		QTreeWidgetItem *parent = nullptr;
+		if (group.size() > 1) {
+			parent = new QTreeWidgetItem(m_places);
+			const QJsonObject &first = m_rows[group.first()];
+			const QString time = QDateTime::fromSecsSinceEpoch((qint64)first.value("first").toDouble()).toString("HH:mm:ss");
+			parent->setText(0, time + "  " + peerName(first) + " " +
+				(japanese() ? QString("ほか %1 か所").arg(group.size() - 1)
+				            : QString("and %1 more").arg(group.size() - 1)));
+			parent->setFirstColumnSpanned(true);
+			QFont bold = parent->font(0);
+			bold.setBold(true);
+			parent->setFont(0, bold);
+			parent->setData(0, Qt::UserRole, -1);
+			parent->setData(1, Qt::UserRole, g);
+		}
+		for (int k = 0; k < group.size(); k++) {
+			auto *item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(m_places);
+			fillRow(item, m_rows[group[k]]);
+			item->setData(0, Qt::UserRole, group[k]);
+			item->setData(1, Qt::UserRole, g);
+		}
 	}
-	if (select) {
-		m_places->setCurrentItem(select);
+	if (m_places->topLevelItemCount() > 0) {
+		m_places->setCurrentItem(m_places->topLevelItem(0));
 	}
-	m_ask->setEnabled(m_places->currentItem() != nullptr);
+	m_details->setEnabled(m_places->currentItem() != nullptr);
 }
 
-QJsonObject LogPage::chosenRecord() const {
-	QTreeWidgetItem *item = m_places->currentItem();
+void LogPage::showDetails(QTreeWidgetItem *item) {
 	if (!item) {
-		return {};
+		return;
 	}
-	const int i = item->data(1, Qt::UserRole).toInt();
-	return i >= 0 && i < m_placesRows.size() ? m_placesRows[i] : QJsonObject();
+	const int i = item->data(0, Qt::UserRole).toInt();
+	const int g = item->data(1, Qt::UserRole).toInt();
+	if (i < 0) {
+		return; /* a moment: the list opens and closes it itself */
+	}
+	if (i >= m_rows.size()) {
+		return;
+	}
+	QList<QJsonObject> together;
+	if (g >= 0 && g < m_groups.size()) {
+		for (int k : m_groups[g]) {
+			together << m_rows[k];
+		}
+	}
+	DetailDialog d(m_rows[i], together, this);
+	d.exec();
 }

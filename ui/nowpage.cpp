@@ -28,8 +28,11 @@ NowPage::NowPage(QWidget *parent) : QWidget(parent) {
 	top->addWidget(byPlace);
 	layout->addLayout(top);
 	m_tree = new QTreeWidget(this);
-	m_tree->setIconSize(QSize(20, 20));
-	m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+	m_tree->setIconSize(QSize(16, 16));
+	m_tree->setUniformRowHeights(true);
+	m_tree->header()->setSectionResizeMode(QHeaderView::Interactive);
+	m_tree->setColumnWidth(0, 320);
+	m_tree->setColumnWidth(1, 150);
 	layout->addWidget(m_tree, 1);
 	connect(m_byApp, &QRadioButton::toggled, this, [this] { fill(); });
 }
@@ -56,7 +59,6 @@ void NowPage::fill() {
 	m_tree->clear();
 	m_tree->setHeaderLabels(byApp ? QStringList{ T("App"), T("Where"), T("For") }
 		: QStringList{ T("Place"), T("Where"), T("For") });
-	m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
 	QMap<QString, QTreeWidgetItem *> groups;
 	for (const auto &v : m_all) {
 		const QJsonObject c = v.toObject();

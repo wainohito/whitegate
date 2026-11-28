@@ -17,10 +17,12 @@ ListenPage::ListenPage(QWidget *parent) : QWidget(parent) {
 	m_tree = new QTreeWidget(this);
 	m_tree->setHeaderLabels({ T("Service"), T("Who can connect"), T("For"), T("Port") });
 	m_tree->setRootIsDecorated(false);
-	m_tree->setIconSize(QSize(20, 20));
-	m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-	for (int c = 1; c < 4; c++) {
-		m_tree->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+	m_tree->setIconSize(QSize(16, 16));
+	m_tree->setUniformRowHeights(true);
+	m_tree->header()->setSectionResizeMode(QHeaderView::Interactive);
+	const QList<int> widths = { 240, 200, 170 };
+	for (int c = 0; c < widths.size(); c++) {
+		m_tree->setColumnWidth(c, widths[c]);
 	}
 	layout->addWidget(m_tree, 1);
 }

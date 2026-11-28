@@ -14,7 +14,15 @@
 
 int main(int argc, char **argv) {
 	QApplication app(argc, argv);
+	/* A little smaller than other programs' text: lists of many places
+	 * fit without making the window large. */
+	QFont font = QApplication::font();
+	if (font.pointSizeF() > 0) {
+		font.setPointSizeF(font.pointSizeF() * 0.88);
+		QApplication::setFont(font);
+	}
 	QApplication::setApplicationName("WhiteGate");
+	QApplication::setOrganizationName("WhiteGate");
 	QApplication::setApplicationVersion(WG_VERSION);
 	QGuiApplication::setDesktopFileName("whitegate");
 	QCommandLineParser parser;

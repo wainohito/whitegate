@@ -14,7 +14,6 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-#include "aidialog.h"
 #include "client.h"
 #include "listenpage.h"
 #include "logpage.h"
@@ -25,13 +24,16 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	setWindowTitle(T("WhiteGate"));
 	auto *central = new QWidget(this);
 	auto *layout = new QVBoxLayout(central);
+	layout->setContentsMargins(8, 6, 8, 4);
+	layout->setSpacing(6);
 
 	/* What mode it is in, and what to do now: always in sight. */
 	auto *banner = new QFrame(central);
 	banner->setFrameShape(QFrame::StyledPanel);
 	auto *bl = new QHBoxLayout(banner);
+	bl->setContentsMargins(8, 4, 8, 4);
 	auto *icon = new QLabel(banner);
-	icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxInformation).pixmap(32, 32));
+	icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxInformation).pixmap(20, 20));
 	icon->setAlignment(Qt::AlignTop);
 	bl->addWidget(icon);
 	auto *texts = new QVBoxLayout;
@@ -57,12 +59,6 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	m_tabs->addTab(m_system, T("System"));
 	m_tabs->addTab(m_now, T("Now"));
 	m_tabs->addTab(m_listen, T("Open to others"));
-	auto ask = [this](const QJsonObject &r) {
-		AiDialog d(r, this);
-		d.exec();
-	};
-	m_apps->askAi = ask;
-	m_system->askAi = ask;
 	m_stack->addWidget(m_tabs);
 	layout->addWidget(m_stack, 1);
 	setCentralWidget(central);
@@ -94,7 +90,7 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 			m_listen->setListeners(m_client->listeners());
 		}
 	});
-	resize(1080, 640);
+	resize(880, 540);
 	refresh();
 }
 
@@ -113,8 +109,8 @@ void MainWindow::refresh() {
 		return;
 	}
 	if (status.value("mode").toString() == "log") {
-		m_bannerTitle->setText(T("Log mode: WhiteGate is only recording, not blocking anything."));
-		m_bannerText->setText(T("Please use the computer as usual for a while: open the apps you use, browse the web, and check for software updates once. WhiteGate notes which app talks to where, so you can choose later what to allow."));
+		m_bannerTitle->setText(T("Log mode: recording only, nothing is blocked. Use the computer as usual for a while."));
+		m_bannerText->setText(T("Open the apps you use and check for software updates once. You can choose later what to allow."));
 	}
 	const QJsonArray log = m_client->log();
 	m_apps->setRecords(log);
