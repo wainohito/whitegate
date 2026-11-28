@@ -16,6 +16,7 @@ typedef struct {
 	gint64 port;
 	gboolean lan;
 	gint64 count, first, last;
+	gint64 blocked, last_blocked; /* refused: how often, and when last */
 } Rec;
 
 static GHashTable *recs; /* key -> Rec */
@@ -76,6 +77,8 @@ void wg_store_init(const char *dir) {
 			r->count = num(o, "count", 1);
 			r->first = num(o, "first", 0);
 			r->last = num(o, "last", 0);
+			r->blocked = num(o, "blocked", 0);
+			r->last_blocked = num(o, "last_blocked", 0);
 			g_hash_table_replace(recs, rec_key(r), r);
 		}
 	}
@@ -107,7 +110,7 @@ static void trim(void) {
 	}
 }
 
-void wg_store_add(const WgProc *p, const char *dir, const WgTuple *t, const char *host) {
+void wg_store_add(const WgProc *p, const char *dir, const WgTuple *t, const char *host, bool blocked) {
 	const bool out = strcmp(dir, "out") == 0;
 	Rec probe = { 0 };
 	probe.app = p->app_id;
@@ -121,8 +124,6 @@ void wg_store_add(const WgProc *p, const char *dir, const WgTuple *t, const char
 	const gint64 now = time(NULL);
 	Rec *r = g_hash_table_lookup(recs, k);
 	if (r) {
-		r->count++;
-		r->last = now;
 		g_free(r->ip);
 		r->ip = ip;
 		g_free(k);
@@ -144,10 +145,16 @@ void wg_store_add(const WgProc *p, const char *dir, const WgTuple *t, const char
 		r->ip = ip;
 		r->port = probe.port;
 		r->lan = wg_addr_is_lan(t->family, t->remote);
-		r->count = 1;
-		r->first = r->last = now;
+		r->first = now;
 		g_hash_table_replace(recs, k, r);
 		trim();
+	}
+	if (blocked) {
+		r->blocked++;
+		r->last_blocked = now;
+	} else {
+		r->count++;
+		r->last = now;
 	}
 	generation++;
 }
@@ -203,6 +210,10 @@ char *wg_store_json(void) {
 		add_int(b, "count", r->count);
 		add_int(b, "first", r->first);
 		add_int(b, "last", r->last);
+		if (r->blocked) {
+			add_int(b, "blocked", r->blocked);
+			add_int(b, "last_blocked", r->last_blocked);
+		}
 		json_builder_end_object(b);
 	}
 	json_builder_end_array(b);

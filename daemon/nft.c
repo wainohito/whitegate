@@ -1,13 +1,26 @@
-/* The nftables table whitegated keeps: in log mode it only copies new
- * connections and DNS answers to whitegated (NFLOG); nothing is stopped. */
+/* The nftables table whitegated keeps.
+ *
+ * Log mode: new connections and DNS answers are copied to whitegated
+ * (NFLOG); nothing is stopped.
+ *
+ * Protecting (normal and strict): the first packet of each new connection
+ * waits in a queue for whitegated (queue.c). "bypass": if whitegated isn't
+ * there to answer, packets pass, so a stopped or crashed service never cuts
+ * the computer off. Always let through, whatever the rules: this computer
+ * talking to itself, name lookups (DNS) and getting a network address
+ * (DHCP), so the network keeps working; ICMP is never queued (ping, and
+ * IPv6's neighbour discovery). A packet refused by whitegated comes round
+ * again marked, and is rejected at once (the program hears "refused"
+ * rather than waiting). */
 #include "wg.h"
 
 #include <string.h>
 
-/* NFLOG groups: new outgoing connections, new incoming ones, DNS answers. */
-#define RULES \
+#define FLUSH \
 	"table inet whitegate\n" \
-	"delete table inet whitegate\n" \
+	"delete table inet whitegate\n"
+
+#define LOG_RULES FLUSH \
 	"table inet whitegate {\n" \
 	"  chain out {\n" \
 	"    type filter hook output priority filter; policy accept;\n" \
@@ -20,6 +33,28 @@
 	"    udp sport 53 log group 2203 snaplen 1500\n" \
 	"    tcp sport 53 log group 2203 snaplen 1500\n" \
 	"    ct state new meta l4proto { tcp, udp } log group 2202 snaplen 96\n" \
+	"  }\n" \
+	"}\n"
+
+#define PROTECT_RULES FLUSH \
+	"table inet whitegate {\n" \
+	"  chain out {\n" \
+	"    type filter hook output priority filter; policy accept;\n" \
+	"    oifname \"lo\" return\n" \
+	"    meta mark 0x5747aa02 meta l4proto tcp reject with tcp reset\n" \
+	"    meta mark 0x5747aa02 reject with icmpx admin-prohibited\n" \
+	"    ct state new meta l4proto { tcp, udp } th dport { 53, 67, 547 } log group 2201 snaplen 96 accept\n" \
+	"    ct state new meta l4proto { tcp, udp } queue num 2211 bypass\n" \
+	"  }\n" \
+	"  chain in {\n" \
+	"    type filter hook input priority filter; policy accept;\n" \
+	"    iifname \"lo\" return\n" \
+	"    udp sport 53 log group 2203 snaplen 1500\n" \
+	"    tcp sport 53 log group 2203 snaplen 1500\n" \
+	"    meta mark 0x5747aa02 meta l4proto tcp reject with tcp reset\n" \
+	"    meta mark 0x5747aa02 reject with icmpx admin-prohibited\n" \
+	"    udp dport { 68, 546 } accept\n" \
+	"    ct state new meta l4proto { tcp, udp } queue num 2212 bypass\n" \
 	"  }\n" \
 	"}\n"
 
@@ -45,10 +80,10 @@ static bool nft(const char *input) {
 	return ok;
 }
 
-bool wg_nft_apply(void) {
-	return nft(RULES);
+bool wg_nft_apply(const char *mode) {
+	return nft(strcmp(mode, "log") == 0 ? LOG_RULES : PROTECT_RULES);
 }
 
 void wg_nft_remove(void) {
-	nft("table inet whitegate\ndelete table inet whitegate\n");
+	nft(FLUSH);
 }

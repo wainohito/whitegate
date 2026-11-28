@@ -19,7 +19,18 @@ static const char XML[] =
 	"  <method name='GetConnections'><arg type='s' direction='out'/></method>"
 	"  <method name='GetListeners'><arg type='s' direction='out'/></method>"
 	"  <method name='ClearLog'/>"
+	"  <method name='GetRules'><arg type='s' direction='out'/></method>"
+	"  <method name='SetMode'><arg type='s' direction='in'/></method>"
+	"  <method name='StartProtection'><arg type='s' direction='in'/></method>"
+	"  <method name='SetAppRule'><arg type='s' direction='in'/><arg type='s' direction='in'/></method>"
+	"  <method name='SetHostRule'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/></method>"
+	"  <method name='SetServiceRule'><arg type='s' direction='in'/><arg type='s' direction='in'/></method>"
+	"  <method name='ForgetRule'><arg type='s' direction='in'/></method>"
+	"  <method name='GetPending'><arg type='s' direction='out'/></method>"
+	"  <method name='Answer'><arg type='u' direction='in'/><arg type='s' direction='in'/></method>"
 	"  <signal name='Changed'><arg type='s'/></signal>"
+	"  <signal name='Ask'><arg type='s'/></signal>"
+	"  <signal name='AskDone'><arg type='u'/></signal>"
 	" </interface>"
 	"</node>";
 
@@ -28,7 +39,7 @@ static GDBusNodeInfo *info;
 static gint64 started;
 
 const char *wg_mode(void) {
-	return "log"; /* milestone 1: log mode only */
+	return wg_rules_mode();
 }
 
 static char *status_json(void) {
@@ -162,9 +173,193 @@ static bool may_change(const char *sender) {
 	return false;
 }
 
+static bool valid_mode(const char *m) {
+	return strcmp(m, "log") == 0 || strcmp(m, "normal") == 0 || strcmp(m, "hard") == 0;
+}
+
+static void set_mode(const char *mode) {
+	wg_rules_set_mode(mode);
+	wg_rules_save();
+	wg_nft_apply(mode);
+	wg_dbus_changed("mode");
+	g_message("now in %s mode", mode);
+}
+
+/* Starting to protect: the rules made from what was seen in log mode.
+ * Every program seen is allowed as it was used (only the local network,
+ * if it talked to nothing else); a service others reached keeps being
+ * reachable, and one in use right now (a remote login) too; the services
+ * that find devices and get addresses stay open to the local network; any
+ * other service waiting for connections asks first. */
+static void start_protection(const char *mode) {
+	JsonParser *parser = json_parser_new();
+	char *log = wg_store_json();
+	if (json_parser_load_from_data(parser, log, -1, NULL)) {
+		JsonArray *a = json_node_get_array(json_parser_get_root(parser));
+		for (guint i = 0; i < json_array_get_length(a); i++) {
+			JsonObject *r = json_array_get_object_element(a, i);
+			const char *app = json_object_get_string_member_with_default(r, "app", "");
+			const char *dir = json_object_get_string_member_with_default(r, "dir", "out");
+			const bool lan = json_object_get_boolean_member_with_default(r, "lan", FALSE);
+			if (!*app || app[0] == '(') {
+				continue; /* stand-ins: (dns), (unknown), (closed) */
+			}
+			if (strcmp(dir, "out") == 0) {
+				const bool had = wg_rules_app(app, false) != NULL;
+				JsonObject *rule = wg_rules_app(app, true);
+				const char *net = json_object_get_string_member_with_default(rule, "net", "internet");
+				if (!had) {
+					json_object_set_string_member(rule, "net", lan ? "lan" : "internet");
+				} else if (!lan && strcmp(net, "lan") == 0) {
+					json_object_set_string_member(rule, "net", "internet");
+				}
+			} else {
+				const bool had = wg_rules_service(app, false) != NULL;
+				JsonObject *rule = wg_rules_service(app, true);
+				const char *accept = json_object_get_string_member_with_default(rule, "accept", "none");
+				if (!had || strcmp(accept, "none") == 0) {
+					json_object_set_string_member(rule, "accept", lan ? "lan" : "any");
+				} else if (!lan && strcmp(accept, "lan") == 0) {
+					json_object_set_string_member(rule, "accept", "any");
+				}
+			}
+		}
+	}
+	g_free(log);
+	g_object_unref(parser);
+	/* Services waiting now that no one has reached yet. */
+	char *listeners = sockets_json(true);
+	parser = json_parser_new();
+	if (json_parser_load_from_data(parser, listeners, -1, NULL)) {
+		JsonArray *a = json_node_get_array(json_parser_get_root(parser));
+		for (guint i = 0; i < json_array_get_length(a); i++) {
+			JsonObject *l = json_array_get_object_element(a, i);
+			const char *app = json_object_get_string_member_with_default(l, "app", "");
+			const char *reach = json_object_get_string_member_with_default(l, "reach", "local");
+			if (!*app || app[0] == '(' || strcmp(reach, "network") != 0 || wg_rules_service(app, false)) {
+				continue;
+			}
+			const gint64 port = json_object_get_int_member_with_default(l, "lport", 0);
+			const bool basic = port == 5353 || port == 68 || port == 546 || port == 1900 ||
+				port == 3702 || g_str_has_prefix(app, "avahi") || g_str_has_prefix(app, "NetworkManager");
+			json_object_set_string_member(wg_rules_service(app, true), "accept", basic ? "lan" : "ask");
+		}
+	}
+	g_free(listeners);
+	g_object_unref(parser);
+	/* In use right now from outside (a remote login): kept open. */
+	char *now = sockets_json(false);
+	parser = json_parser_new();
+	if (json_parser_load_from_data(parser, now, -1, NULL)) {
+		JsonArray *a = json_node_get_array(json_parser_get_root(parser));
+		for (guint i = 0; i < json_array_get_length(a); i++) {
+			JsonObject *c = json_array_get_object_element(a, i);
+			const char *unit = json_object_get_string_member_with_default(c, "unit", NULL);
+			if (unit && wg_rules_service(unit, false)) {
+				JsonObject *rule = wg_rules_service(unit, false);
+				const char *accept = json_object_get_string_member_with_default(rule, "accept", "none");
+				if (strcmp(accept, "none") == 0 || strcmp(accept, "ask") == 0) {
+					const bool lan = json_object_get_boolean_member_with_default(c, "lan", FALSE);
+					json_object_set_string_member(rule, "accept", lan ? "lan" : "any");
+				}
+			}
+		}
+	}
+	g_free(now);
+	g_object_unref(parser);
+	set_mode(mode);
+	wg_dbus_changed("rules");
+}
+
 static void on_call(GDBusConnection *c, const char *sender, const char *path, const char *iface,
 		const char *method, GVariant *params, GDBusMethodInvocation *inv, gpointer data) {
 	char *json = NULL;
+	static const char *const changes[] = { "ClearLog", "SetMode", "StartProtection", "SetAppRule",
+		"SetHostRule", "SetServiceRule", "ForgetRule", "Answer", NULL };
+	for (int i = 0; changes[i]; i++) {
+		if (strcmp(method, changes[i]) == 0 && !may_change(sender)) {
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.NotAllowed",
+				"Only an administrator can change WhiteGate.");
+			return;
+		}
+	}
+	if (strcmp(method, "GetRules") == 0) {
+		json = wg_rules_json();
+	} else if (strcmp(method, "GetPending") == 0) {
+		json = wg_queue_pending_json();
+	} else if (strcmp(method, "SetMode") == 0 || strcmp(method, "StartProtection") == 0) {
+		const char *mode = NULL;
+		g_variant_get(params, "(&s)", &mode);
+		if (!valid_mode(mode)) {
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.Invalid", "No such mode.");
+			return;
+		}
+		if (strcmp(method, "StartProtection") == 0 && strcmp(mode, "log") != 0) {
+			start_protection(mode);
+		} else {
+			set_mode(mode);
+		}
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "SetAppRule") == 0) {
+		const char *app = NULL, *rule = NULL;
+		g_variant_get(params, "(&s&s)", &app, &rule);
+		JsonParser *p = json_parser_new();
+		if (!json_parser_load_from_data(p, rule, -1, NULL) || !JSON_NODE_HOLDS_OBJECT(json_parser_get_root(p))) {
+			g_object_unref(p);
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.Invalid", "The rule isn't JSON.");
+			return;
+		}
+		JsonObject *o = json_node_get_object(json_parser_get_root(p));
+		JsonObject *r = wg_rules_app(app, true);
+		if (json_object_has_member(o, "net")) {
+			json_object_set_string_member(r, "net", json_object_get_string_member(o, "net"));
+		}
+		if (json_object_has_member(o, "ask")) {
+			json_object_set_boolean_member(r, "ask", json_object_get_boolean_member(o, "ask"));
+		}
+		g_object_unref(p);
+		wg_rules_save();
+		wg_dbus_changed("rules");
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "SetHostRule") == 0) {
+		const char *app = NULL, *host = NULL, *verdict = NULL;
+		g_variant_get(params, "(&s&s&s)", &app, &host, &verdict);
+		wg_rules_set_host(app, host, verdict);
+		wg_rules_save();
+		wg_dbus_changed("rules");
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "SetServiceRule") == 0) {
+		const char *service = NULL, *accept = NULL;
+		g_variant_get(params, "(&s&s)", &service, &accept);
+		json_object_set_string_member(wg_rules_service(service, true), "accept", accept);
+		wg_rules_save();
+		wg_dbus_changed("rules");
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "ForgetRule") == 0) {
+		const char *app = NULL;
+		g_variant_get(params, "(&s)", &app);
+		wg_rules_forget(app);
+		wg_rules_save();
+		wg_dbus_changed("rules");
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "Answer") == 0) {
+		guint32 id = 0;
+		const char *answer = NULL;
+		g_variant_get(params, "(u&s)", &id, &answer);
+		char *error = NULL;
+		if (!wg_queue_answer(id, answer, &error)) {
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.Invalid", error);
+			g_free(error);
+			return;
+		}
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	}
 	if (strcmp(method, "GetStatus") == 0) {
 		json = status_json();
 	} else if (strcmp(method, "GetLog") == 0) {
@@ -174,11 +369,6 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 	} else if (strcmp(method, "GetListeners") == 0) {
 		json = sockets_json(true);
 	} else if (strcmp(method, "ClearLog") == 0) {
-		if (!may_change(sender)) {
-			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.NotAllowed",
-				"Only an administrator can clear the log.");
-			return;
-		}
 		wg_store_clear();
 		wg_dbus_changed("log");
 		g_dbus_method_invocation_return_value(inv, NULL);
@@ -210,6 +400,20 @@ void wg_dbus_init(GMainLoop *loop) {
 	info = g_dbus_node_info_new_for_xml(XML, NULL);
 	g_bus_own_name(G_BUS_TYPE_SYSTEM, "org.whitegate.Daemon1", G_BUS_NAME_OWNER_FLAGS_NONE,
 		on_bus, NULL, on_lost, loop, NULL);
+}
+
+void wg_dbus_ask(const char *json) {
+	if (bus) {
+		g_dbus_connection_emit_signal(bus, NULL, "/org/whitegate/Daemon1",
+			"org.whitegate.Daemon1", "Ask", g_variant_new("(s)", json), NULL);
+	}
+}
+
+void wg_dbus_ask_done(guint id) {
+	if (bus) {
+		g_dbus_connection_emit_signal(bus, NULL, "/org/whitegate/Daemon1",
+			"org.whitegate.Daemon1", "AskDone", g_variant_new("(u)", id), NULL);
+	}
 }
 
 void wg_dbus_changed(const char *what) {

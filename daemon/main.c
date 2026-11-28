@@ -1,9 +1,9 @@
-/* whitegated: WhiteGate's service. Milestone 1 (log mode): it notes which
- * program opens which connection, to where, and which programs wait for
- * connections, and stops nothing. */
+/* whitegated: WhiteGate's service. In log mode it notes which program
+ * opens which connection, to where, and which services wait for
+ * connections. In the protecting modes it also decides each new connection
+ * (queue.c) by the rules (rules.c). */
 #include "wg.h"
 
-#include <arpa/inet.h>
 #include <errno.h>
 #include <glib-unix.h>
 #include <libnetfilter_log/libnetfilter_log.h>
@@ -21,46 +21,15 @@ static GMainLoop *loop;
 static struct nflog_handle *nflog;
 static guint sent_generation;
 
-/* IPv4 or IPv6 and TCP or UDP: the ends of the packet, and where its
- * transport header starts. */
-static bool parse(const uint8_t *p, int len, WgTuple *t, const uint8_t **l4, int *l4len,
-		const uint8_t **src, const uint8_t **dst) {
-	if (len < 20) {
-		return false;
-	}
-	int off;
-	if ((p[0] >> 4) == 4) {
-		t->family = AF_INET;
-		off = (p[0] & 15) * 4;
-		t->proto = p[9];
-		*src = p + 12;
-		*dst = p + 16;
-	} else if ((p[0] >> 4) == 6 && len >= 40) {
-		t->family = AF_INET6;
-		off = 40;
-		t->proto = p[6];
-		*src = p + 8;
-		*dst = p + 24;
-	} else {
-		return false;
-	}
-	if ((t->proto != IPPROTO_TCP && t->proto != IPPROTO_UDP) || len < off + 8) {
-		return false;
-	}
-	*l4 = p + off;
-	*l4len = len - off;
-	return true;
-}
-
 /* Whether a local port has a TCP listener: a connection to it was made
  * from outside. */
-static bool listening(const WgTuple *t) {
+static bool listening(uint16_t port) {
 	const int families[] = { AF_INET, AF_INET6 };
 	bool hit = false;
 	for (int f = 0; f < 2 && !hit; f++) {
 		GArray *socks = wg_sock_dump(families[f], IPPROTO_TCP, 1u << 10 /* TCP_LISTEN */);
 		for (guint i = 0; i < socks->len && !hit; i++) {
-			hit = g_array_index(socks, WgSock, i).t.lport == t->lport;
+			hit = g_array_index(socks, WgSock, i).t.lport == port;
 		}
 		g_array_free(socks, TRUE);
 	}
@@ -68,72 +37,33 @@ static bool listening(const WgTuple *t) {
 }
 
 static void note(int group, const uint8_t *src, const uint8_t *dst, WgTuple *t,
-		const uint8_t *l4, uid_t uid, bool have_uid) {
-	const size_t alen = t->family == AF_INET ? 4 : 16;
-	const uint16_t sport = (l4[0] << 8) | l4[1], dport = (l4[2] << 8) | l4[3];
+		const uint8_t *l4, int l4len) {
 	bool out = group == GROUP_OUT;
 	/* A TCP connection already open when WhiteGate started is first seen
 	 * half-way, by any packet but its SYN: an answer from a local service
 	 * means it came from outside. */
-	if (out && t->proto == IPPROTO_TCP && !(l4[13] & 0x02)) {
-		WgTuple probe = *t;
-		probe.lport = sport;
-		if (listening(&probe)) {
-			const uint8_t *tmp = src;
-			src = dst;
-			dst = tmp;
-			const uint16_t p = sport;
-			(void)p;
-			out = false;
-			memcpy(t->local, tmp, alen);
-			memcpy(t->remote, src, alen);
-			t->lport = sport;
-			t->rport = dport;
-			goto attributed;
-		}
-	}
-	memcpy(t->local, out ? src : dst, alen);
-	memcpy(t->remote, out ? dst : src, alen);
-	t->lport = out ? sport : dport;
-	t->rport = out ? dport : sport;
-attributed:;
-	uint32_t inode = 0;
-	uid_t suid = 0;
-	WgProc *p = NULL;
-	if (wg_sock_lookup(t, &inode, &suid)) {
-		p = wg_proc_for_socket(inode, suid);
-	}
-	if (p) {
-		/* found */
-	} else if (out && t->rport == 53) {
-		/* A name lookup by a program that had already finished: the
-		 * system's, as far as anyone using the computer is concerned. */
-		p = wg_proc_unknown(0, false);
-		g_free(p->app_id); g_free(p->name); g_free(p->kind);
-		p->app_id = g_strdup("(dns)");
-		p->name = g_strdup("DNS lookups");
-		p->kind = g_strdup("system");
-	} else if (inode) {
-		p = wg_proc_unknown(suid, true);
-	} else if (out) {
-		p = wg_proc_unknown(uid, have_uid);
+	if (out && t->proto == IPPROTO_TCP && l4len >= 14 && !(l4[13] & 0x02) &&
+			listening((l4[0] << 8) | l4[1])) {
+		out = false;
+		const uint8_t *tmp = src;
+		src = dst;
+		dst = tmp;
+		wg_tuple_fill(t, src, dst, l4, false);
+		/* l4 is the local end's header: its ports the other way round */
+		const uint16_t lp = t->lport;
+		t->lport = t->rport;
+		t->rport = lp;
 	} else {
-		/* Nothing listens there: someone tried a closed door. */
-		p = wg_proc_unknown(0, false);
-		g_free(p->app_id);
-		g_free(p->name);
-		g_free(p->kind);
-		p->app_id = g_strdup("(closed)");
-		p->name = g_strdup("(closed)");
-		p->kind = g_strdup("none");
+		wg_tuple_fill(t, src, dst, l4, out);
 	}
+	WgProc *p = wg_attribute(t, out);
 	if (g_getenv("WG_DEBUG")) {
 		char *ip = wg_addr_str(t->family, t->remote);
-		g_message("%s %s:%u inode=%u app=%s host=%s", out ? "out" : "in", ip, t->rport, inode,
-			p->app_id, wg_dns_name(t->family, t->remote) ? wg_dns_name(t->family, t->remote) : "-");
+		g_message("%s %s:%u app=%s host=%s", out ? "out" : "in", ip, t->rport, p->app_id,
+			wg_dns_name(t->family, t->remote) ? wg_dns_name(t->family, t->remote) : "-");
 		g_free(ip);
 	}
-	wg_store_add(p, out ? "out" : "in", t, wg_dns_name(t->family, t->remote));
+	wg_store_add(p, out ? "out" : "in", t, wg_dns_name(t->family, t->remote), false);
 	wg_proc_free(p);
 }
 
@@ -144,7 +74,7 @@ static int on_packet(struct nflog_g_handle *gh, struct nfgenmsg *msg, struct nfl
 	WgTuple t = { 0 };
 	const uint8_t *l4, *src, *dst;
 	int l4len;
-	if (len <= 0 || !parse((const uint8_t *)payload, len, &t, &l4, &l4len, &src, &dst)) {
+	if (len <= 0 || !wg_parse_packet((const uint8_t *)payload, len, &t, &l4, &l4len, &src, &dst)) {
 		return 0;
 	}
 	if (group == GROUP_DNS) {
@@ -158,9 +88,7 @@ static int on_packet(struct nflog_g_handle *gh, struct nfgenmsg *msg, struct nfl
 		}
 		return 0;
 	}
-	uint32_t uid = 0;
-	const bool have_uid = nflog_get_uid(nfa, &uid) == 0;
-	note(group, src, dst, &t, l4, uid, have_uid);
+	note(group, src, dst, &t, l4, l4len);
 	return 0;
 }
 
@@ -238,12 +166,13 @@ int main(int argc, char **argv) {
 	wg_dns_init();
 	wg_appinfo_init();
 	wg_store_init(state);
+	wg_rules_init(state);
 	if (!wg_sock_init()) {
 		return 1;
 	}
 	loop = g_main_loop_new(NULL, FALSE);
 	wg_dbus_init(loop);
-	if (!nflog_start() || !wg_nft_apply()) {
+	if (!nflog_start() || !wg_queue_start() || !wg_nft_apply(wg_rules_mode())) {
 		wg_nft_remove();
 		return 1;
 	}
@@ -251,7 +180,7 @@ int main(int argc, char **argv) {
 	g_unix_signal_add(SIGINT, on_quit, NULL);
 	g_timeout_add_seconds(1, on_tick, NULL);
 	g_timeout_add_seconds(30, on_save, NULL);
-	g_message("WhiteGate %s: log mode, watching connections", WG_VERSION);
+	g_message("WhiteGate %s: %s mode", WG_VERSION, wg_rules_mode());
 	g_main_loop_run(loop);
 	wg_nft_remove();
 	wg_store_save();

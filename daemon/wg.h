@@ -72,19 +72,53 @@ void wg_appinfo_fill(WgProc *p);
 
 /* store.c: what was seen, by program, direction and other end. */
 void wg_store_init(const char *dir);
-void wg_store_add(const WgProc *p, const char *dir, const WgTuple *t, const char *host);
+/* blocked: refused (counted apart from the times it went through). */
+void wg_store_add(const WgProc *p, const char *dir, const WgTuple *t, const char *host, bool blocked);
 char *wg_store_json(void);
 void wg_store_clear(void);
 void wg_store_save(void);
 guint wg_store_generation(void);
 
-/* nft.c */
-bool wg_nft_apply(void);
+/* nft.c: the table for a mode ("log", "normal", "hard"). */
+bool wg_nft_apply(const char *mode);
 void wg_nft_remove(void);
+
+/* attrib.c */
+bool wg_parse_packet(const uint8_t *p, int len, WgTuple *t, const uint8_t **l4, int *l4len,
+	const uint8_t **src, const uint8_t **dst);
+void wg_tuple_fill(WgTuple *t, const uint8_t *src, const uint8_t *dst, const uint8_t *l4, bool out);
+bool wg_tcp_syn_only(const WgTuple *t, const uint8_t *l4, int l4len);
+/* The program behind a connection, or a stand-in: never NULL. */
+WgProc *wg_attribute(const WgTuple *t, bool out);
+
+/* rules.c */
+typedef enum { WG_ALLOW, WG_REJECT, WG_ASK } WgVerdict;
+void wg_rules_init(const char *dir);
+void wg_rules_save(void);
+const char *wg_rules_mode(void);
+void wg_rules_set_mode(const char *mode);
+char *wg_rules_json(void);
+JsonObject *wg_rules_app(const char *app, bool create);
+JsonObject *wg_rules_service(const char *service, bool create);
+void wg_rules_set_host(const char *app, const char *host, const char *verdict);
+void wg_rules_set_peer(const char *service, const char *ip, gint64 expires);
+void wg_rules_forget(const char *app);
+WgVerdict wg_decide_out(const WgProc *p, const WgTuple *t, const char *host);
+WgVerdict wg_decide_in(const WgProc *service, const WgTuple *t);
+
+/* queue.c */
+#define WG_QUEUE_OUT 2211
+#define WG_QUEUE_IN 2212
+#define WG_MARK_REJECT 0x5747aa02
+bool wg_queue_start(void);
+bool wg_queue_answer(guint id, const char *json, char **error);
+char *wg_queue_pending_json(void);
 
 /* dbus.c */
 void wg_dbus_init(GMainLoop *loop);
 void wg_dbus_changed(const char *what);
+void wg_dbus_ask(const char *json);
+void wg_dbus_ask_done(guint id);
 const char *wg_mode(void);
 
 /* json helpers */

@@ -9,6 +9,7 @@ Build-Depends: debhelper-compat (= 13),
                libjson-glib-dev,
                libmnl-dev,
                libnetfilter-log-dev,
+               libnetfilter-queue-dev,
                qt6-base-dev
 Standards-Version: 4.7.0
 Rules-Requires-Root: no

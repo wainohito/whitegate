@@ -1,6 +1,6 @@
 project('whitegate', ['c', 'cpp'],
   version: '0.1.0',
-  license: 'MIT',
+  license: 'GPL-3.0-or-later',
   default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=debugoptimized'])
 
 add_project_arguments('-DWG_VERSION="' + meson.project_version() + '"', language: ['c', 'cpp'])
@@ -12,17 +12,19 @@ gio_unix = dependency('gio-unix-2.0')
 json_glib = dependency('json-glib-1.0')
 mnl = dependency('libmnl')
 nflog = dependency('libnetfilter_log')
+nfqueue = dependency('libnetfilter_queue')
 
 libexecdir = get_option('prefix') / get_option('libexecdir') / 'whitegate'
 
 wg_core = static_library('wgcore',
   'daemon/addr.c', 'daemon/dns.c', 'daemon/sockdiag.c', 'daemon/proc.c',
   'daemon/appinfo.c', 'daemon/store.c', 'daemon/nft.c', 'daemon/dbus.c',
-  dependencies: [glib, gio, gio_unix, json_glib, mnl])
+  'daemon/attrib.c', 'daemon/rules.c', 'daemon/queue.c',
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nfqueue])
 
 executable('whitegated', 'daemon/main.c',
   link_with: wg_core,
-  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog],
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog, nfqueue],
   install: true, install_dir: libexecdir)
 
 install_data('data/whitegated.service',
