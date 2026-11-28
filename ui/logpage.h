@@ -5,6 +5,9 @@
 #include <QList>
 #include <QWidget>
 
+class Client;
+class QCheckBox;
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QTreeWidget;
@@ -16,12 +19,21 @@ class QTreeWidgetItem;
  * loaded) underneath. */
 class LogPage : public QWidget {
 public:
-	LogPage(const QString &kind, QWidget *parent = nullptr);
+	LogPage(const QString &kind, Client *client, QWidget *parent = nullptr);
 	~LogPage() override;
-	void setRecords(const QJsonArray &all);
+	/* The records, and the rules (to show and change each program's). */
+	void setRecords(const QJsonArray &all, const QJsonObject &rules);
 
 private:
 	void showProgram();
+	void showRule(const QString &app);
+	void ruleChosen();
+	Client *m_client;
+	QJsonObject m_rules;
+	QString m_app;
+	QComboBox *m_net;
+	QCheckBox *m_askEach;
+	QWidget *m_ruleRow;
 	void showDetails(QTreeWidgetItem *item);
 	QString m_kind;
 	QJsonArray m_records;

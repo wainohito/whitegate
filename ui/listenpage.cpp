@@ -1,34 +1,39 @@
 #include "listenpage.h"
 
+#include <QComboBox>
 #include <QHeaderView>
+#include <QMessageBox>
 #include <QJsonObject>
 #include <QLabel>
 #include <QMap>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include "client.h"
 #include "words.h"
 
-ListenPage::ListenPage(QWidget *parent) : QWidget(parent) {
+ListenPage::ListenPage(Client *client, QWidget *parent) : QWidget(parent), m_client(client) {
 	auto *layout = new QVBoxLayout(this);
 	auto *about = new QLabel(T("Services that wait for connections. Those open to the network can be reached by other computers."), this);
 	about->setWordWrap(true);
 	layout->addWidget(about);
 	m_tree = new QTreeWidget(this);
-	m_tree->setHeaderLabels({ T("Service"), T("Who can connect"), T("For"), T("Port") });
+	m_tree->setHeaderLabels({ T("Service"), T("Who can reach it now"), T("Accept"), T("For"), T("Port") });
 	m_tree->setRootIsDecorated(false);
 	m_tree->setIconSize(QSize(16, 16));
 	m_tree->setUniformRowHeights(true);
 	m_tree->header()->setSectionResizeMode(QHeaderView::Interactive);
-	const QList<int> widths = { 240, 200, 170 };
+	const QList<int> widths = { 220, 190, 170, 150 };
 	for (int c = 0; c < widths.size(); c++) {
 		m_tree->setColumnWidth(c, widths[c]);
 	}
 	layout->addWidget(m_tree, 1);
 }
 
-void ListenPage::setListeners(const QJsonArray &all) {
+void ListenPage::setListeners(const QJsonArray &all, const QJsonObject &rules) {
 	m_tree->clear();
+	const QJsonObject services = rules.value("services").toObject();
+	const bool protecting = rules.value("mode").toString() != "log";
 	/* One row per service: its ports together, IPv4 and IPv6 as one;
 	 * reachable from the network if any of its ports is. */
 	struct Row { QJsonObject first; bool network = false; QStringList ports; QString use; };
@@ -60,7 +65,27 @@ void ListenPage::setListeners(const QJsonArray &all) {
 		item->setIcon(0, programIcon(l));
 		const bool network = row.network;
 		item->setText(1, network ? T("Other computers on the network") : T("Only this computer"));
-		item->setText(2, row.use);
+		item->setText(3, row.use);
+		/* Whom it accepts: from the rules; a service with none yet is
+		 * refused once protection is on (it started after). */
+		if (network) {
+			auto *accept = new QComboBox(m_tree);
+			accept->addItem(T("Anyone"), "any");
+			accept->addItem(T("The local network only"), "lan");
+			accept->addItem(T("Ask each time"), "ask");
+			accept->addItem(T("No one"), "none");
+			const QString app = l.value("app").toString();
+			const QString current = services.value(app).toObject().value("accept").toString(
+				protecting ? "none" : "any");
+			accept->setCurrentIndex(qMax(0, accept->findData(current)));
+			connect(accept, qOverload<int>(&QComboBox::activated), this, [this, accept, app] {
+				const QString error = m_client->setServiceRule(app, accept->currentData().toString());
+				if (!error.isEmpty()) {
+					QMessageBox::warning(this, T("WhiteGate"), T("The setting couldn't be changed:") + "\n" + error);
+				}
+			});
+			m_tree->setItemWidget(item, 2, accept);
+		}
 		QStringList ports = row.ports;
 		std::sort(ports.begin(), ports.end(), [](const QString &a, const QString &b) {
 			return a.section('/', 0, 0).toInt() < b.section('/', 0, 0).toInt();
@@ -70,8 +95,8 @@ void ListenPage::setListeners(const QJsonArray &all) {
 			shown += japanese() ? QString(" ほか %1 個").arg(ports.size() - 2)
 				: QString(" and %1 more").arg(ports.size() - 2);
 		}
-		item->setText(3, shown);
-		item->setToolTip(3, ports.join(", "));
+		item->setText(4, shown);
+		item->setToolTip(4, ports.join(", "));
 		QStringList tip;
 		if (!l.value("unit").toString().isEmpty()) {
 			tip << T("Service name") + ": " + l.value("unit").toString();

@@ -51,10 +51,10 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 
 	m_stack = new QStackedWidget(central);
 	m_tabs = new QTabWidget(m_stack);
-	m_apps = new LogPage("app", m_tabs);
-	m_system = new LogPage("system", m_tabs);
+	m_apps = new LogPage("app", m_client, m_tabs);
+	m_system = new LogPage("system", m_client, m_tabs);
 	m_now = new NowPage(m_tabs);
-	m_listen = new ListenPage(m_tabs);
+	m_listen = new ListenPage(m_client, m_tabs);
 	m_tabs->addTab(m_apps, T("Apps"));
 	m_tabs->addTab(m_system, T("System"));
 	m_tabs->addTab(m_now, T("Now"));
@@ -87,7 +87,7 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 			m_nowTimer->stop();
 		}
 		if (m_tabs->currentWidget() == m_listen) {
-			m_listen->setListeners(m_client->listeners());
+			m_listen->setListeners(m_client->listeners(), m_client->rules());
 		}
 	});
 	resize(880, 540);
@@ -113,10 +113,11 @@ void MainWindow::refresh() {
 		m_bannerText->setText(T("Open the apps you use and check for software updates once. You can choose later what to allow."));
 	}
 	const QJsonArray log = m_client->log();
-	m_apps->setRecords(log);
-	m_system->setRecords(log);
+	const QJsonObject rules = m_client->rules();
+	m_apps->setRecords(log, rules);
+	m_system->setRecords(log, rules);
 	if (m_tabs->currentWidget() == m_listen) {
-		m_listen->setListeners(m_client->listeners());
+		m_listen->setListeners(m_client->listeners(), m_client->rules());
 	}
 	statusBar()->showMessage(T("Recording since") + ": " + when((qint64)status.value("since").toDouble()));
 }

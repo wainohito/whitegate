@@ -10,18 +10,34 @@ static const char PATH[] = "/org/whitegate/Daemon1";
 static const char IFACE[] = "org.whitegate.Daemon1";
 
 Client::Client(QObject *parent) : QObject(parent) {
-	QDBusConnection::systemBus().connect(SERVICE, PATH, IFACE, "Changed", this,
-		SLOT(onChanged(QString)));
+	QDBusConnection bus = QDBusConnection::systemBus();
+	bus.connect(SERVICE, PATH, IFACE, "Changed", this, SLOT(onChanged(QString)));
+	bus.connect(SERVICE, PATH, IFACE, "Ask", this, SLOT(onAsk(QString)));
+	bus.connect(SERVICE, PATH, IFACE, "AskDone", this, SLOT(onAskDone(uint)));
 }
 
-void Client::onChanged(const QString &) {
-	emit changed();
+void Client::onChanged(const QString &what) {
+	emit changed(what);
+}
+
+void Client::onAsk(const QString &json) {
+	emit asked(QJsonDocument::fromJson(json.toUtf8()).object());
+}
+
+void Client::onAskDone(uint id) {
+	emit askDone(id);
 }
 
 QString Client::call(const char *method) const {
 	QDBusInterface i(SERVICE, PATH, IFACE, QDBusConnection::systemBus());
 	QDBusReply<QString> r = i.call(method);
 	return r.isValid() ? r.value() : QString();
+}
+
+QString Client::change(const char *method, const QVariantList &args) const {
+	QDBusInterface i(SERVICE, PATH, IFACE, QDBusConnection::systemBus());
+	QDBusMessage r = i.callWithArgumentList(QDBus::Block, method, args);
+	return r.type() == QDBusMessage::ErrorMessage ? r.errorMessage() : QString();
 }
 
 bool Client::available() const {
@@ -44,8 +60,43 @@ QJsonArray Client::listeners() const {
 	return QJsonDocument::fromJson(call("GetListeners").toUtf8()).array();
 }
 
+QJsonObject Client::rules() const {
+	return QJsonDocument::fromJson(call("GetRules").toUtf8()).object();
+}
+
+QJsonArray Client::pending() const {
+	return QJsonDocument::fromJson(call("GetPending").toUtf8()).array();
+}
+
 QString Client::clearLog() const {
-	QDBusInterface i(SERVICE, PATH, IFACE, QDBusConnection::systemBus());
-	QDBusMessage r = i.call("ClearLog");
-	return r.type() == QDBusMessage::ErrorMessage ? r.errorMessage() : QString();
+	return change("ClearLog", {});
+}
+
+QString Client::setMode(const QString &mode) const {
+	return change("SetMode", { mode });
+}
+
+QString Client::startProtection(const QString &mode) const {
+	return change("StartProtection", { mode });
+}
+
+QString Client::setAppRule(const QString &app, const QString &net, bool ask) const {
+	QJsonObject o{ { "net", net }, { "ask", ask } };
+	return change("SetAppRule", { app, QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)) });
+}
+
+QString Client::setHostRule(const QString &app, const QString &host, const QString &verdict) const {
+	return change("SetHostRule", { app, host, verdict });
+}
+
+QString Client::setServiceRule(const QString &service, const QString &accept) const {
+	return change("SetServiceRule", { service, accept });
+}
+
+QString Client::forgetRule(const QString &app) const {
+	return change("ForgetRule", { app });
+}
+
+QString Client::answer(uint id, const QJsonObject &a) const {
+	return change("Answer", { QVariant::fromValue(id), QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact)) });
 }

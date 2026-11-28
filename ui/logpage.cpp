@@ -1,7 +1,10 @@
 #include "logpage.h"
 
 #include <QDateTime>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QHBoxLayout>
+#include <QMessageBox>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMap>
@@ -12,6 +15,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include "client.h"
 #include "detaildialog.h"
 #include "words.h"
 
@@ -19,7 +23,18 @@
  * to the same moment: a page and the images, fonts and ads it loads. */
 static const qint64 TOGETHER_SECS = 3;
 
-LogPage::LogPage(const QString &kind, QWidget *parent) : QWidget(parent), m_kind(kind) {
+/* What a program may do, in a word for the list. */
+static QString ruleWord(const QJsonObject &rules, const QString &app) {
+	const QJsonObject apps = rules.value("apps").toObject();
+	if (!apps.contains(app)) {
+		return app.startsWith('(') ? QString() : T("Not set");
+	}
+	const QString net = apps.value(app).toObject().value("net").toString();
+	return net == "none" ? T("No network") : net == "lan" ? T("LAN only") : T("Internet");
+}
+
+LogPage::LogPage(const QString &kind, Client *client, QWidget *parent)
+		: QWidget(parent), m_kind(kind), m_client(client) {
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(6, 6, 6, 6);
 	m_empty = new QLabel(T("No records yet. Use the computer for a while and they appear here."), this);
@@ -28,13 +43,14 @@ LogPage::LogPage(const QString &kind, QWidget *parent) : QWidget(parent), m_kind
 
 	auto *split = new QSplitter(this);
 	m_programs = new QTreeWidget(split);
-	m_programs->setHeaderLabels({ kind == "app" ? T("App") : T("Program"), T("Talked to") });
+	m_programs->setHeaderLabels({ kind == "app" ? T("App") : T("Program"), T("Allowed"), T("Talked to") });
 	m_programs->setRootIsDecorated(false);
 	m_programs->setUniformRowHeights(true);
 	m_programs->setIconSize(QSize(16, 16));
 	m_programs->header()->setStretchLastSection(false);
 	m_programs->header()->setSectionResizeMode(0, QHeaderView::Stretch);
 	m_programs->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+	m_programs->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
 
 	auto *right = new QWidget(split);
 	auto *rl = new QVBoxLayout(right);
@@ -44,6 +60,23 @@ LogPage::LogPage(const QString &kind, QWidget *parent) : QWidget(parent), m_kind
 	m_about->setWordWrap(true);
 	m_about->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	rl->addWidget(m_about);
+	/* What this program may do. */
+	m_ruleRow = new QWidget(right);
+	auto *rule = new QHBoxLayout(m_ruleRow);
+	rule->setContentsMargins(0, 0, 0, 0);
+	rule->addWidget(new QLabel(T("May talk to:"), m_ruleRow));
+	m_net = new QComboBox(m_ruleRow);
+	m_net->addItem(T("The Internet and the local network"), "internet");
+	m_net->addItem(T("The local network only"), "lan");
+	m_net->addItem(T("Nothing (blocked)"), "none");
+	m_net->addItem(T("Not set yet (asks first)"), "");
+	rule->addWidget(m_net);
+	m_askEach = new QCheckBox(T("Ask before each new place"), m_ruleRow);
+	rule->addWidget(m_askEach);
+	rule->addStretch();
+	rl->addWidget(m_ruleRow);
+	connect(m_net, qOverload<int>(&QComboBox::activated), this, [this] { ruleChosen(); });
+	connect(m_askEach, &QCheckBox::clicked, this, [this] { ruleChosen(); });
 	m_places = new QTreeWidget(right);
 	m_places->setHeaderLabels({ T("Place"), T("Where"), T("For"), T("Direction"), T("Times"), T("Last") });
 	m_places->setUniformRowHeights(true);
@@ -51,7 +84,7 @@ LogPage::LogPage(const QString &kind, QWidget *parent) : QWidget(parent), m_kind
 	/* Every column can be dragged wider or narrower; the widths are kept. */
 	m_places->header()->setSectionResizeMode(QHeaderView::Interactive);
 	m_places->header()->setStretchLastSection(true);
-	const QList<int> widths = { 210, 96, 136, 40, 40 };
+	const QList<int> widths = { 230, 100, 140, 44, 44 };
 	for (int c = 0; c < widths.size(); c++) {
 		m_places->setColumnWidth(c, widths[c]);
 	}
@@ -97,7 +130,8 @@ static bool belongs(const QJsonObject &r, const QString &kind) {
 	return k == "system" || k == "none";
 }
 
-void LogPage::setRecords(const QJsonArray &all) {
+void LogPage::setRecords(const QJsonArray &all, const QJsonObject &rules) {
+	m_rules = rules;
 	const QString keep = m_programs->currentItem() ? m_programs->currentItem()->data(0, Qt::UserRole).toString() : QString();
 	m_records = QJsonArray();
 	for (const auto &v : all) {
@@ -128,8 +162,9 @@ void LogPage::setRecords(const QJsonArray &all) {
 		auto *item = new QTreeWidgetItem(m_programs);
 		item->setText(0, programName(first.value(app)));
 		item->setIcon(0, programIcon(first.value(app)));
-		item->setText(1, QString::number(places.value(app)));
-		item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+		item->setText(1, ruleWord(rules, app));
+		item->setText(2, QString::number(places.value(app)));
+		item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, Qt::UserRole, app);
 		if (app == keep) {
 			select = item;
@@ -156,9 +191,18 @@ static void fillRow(QTreeWidgetItem *item, const QJsonObject &r) {
 	item->setText(2, use.isEmpty() ? QString("%1/%2").arg(port).arg(proto) : use);
 	item->setToolTip(2, QString("%1/%2").arg(port).arg(proto));
 	item->setText(3, r.value("dir").toString() == "in" ? T("In") : T("Out"));
-	item->setText(4, QString::number((qint64)r.value("count").toDouble()));
+	const qint64 blocked = (qint64)r.value("blocked").toDouble();
+	const qint64 count = (qint64)r.value("count").toDouble();
+	/* Refused ones say so, in red: "Blocked 3". */
+	item->setText(4, blocked ? (count ? QString("%1 / %2 %3").arg(count).arg(T("Blocked")).arg(blocked)
+		: QString("%1 %2").arg(T("Blocked")).arg(blocked)) : QString::number(count));
 	item->setTextAlignment(4, Qt::AlignRight | Qt::AlignVCenter);
-	item->setText(5, when((qint64)r.value("last").toDouble()));
+	item->setText(5, when(qMax((qint64)r.value("last").toDouble(), (qint64)r.value("last_blocked").toDouble())));
+	if (blocked && !count) {
+		for (int c = 0; c < 6; c++) {
+			item->setForeground(c, QColor(0xB0, 0x20, 0x20));
+		}
+	}
 }
 
 void LogPage::showProgram() {
@@ -169,9 +213,11 @@ void LogPage::showProgram() {
 	if (!cur) {
 		m_about->setText(T("Choose an app on the left to see where it talked to."));
 		m_details->setEnabled(false);
+		m_ruleRow->setVisible(false);
 		return;
 	}
 	const QString app = cur->data(0, Qt::UserRole).toString();
+	showRule(app);
 	for (const auto &v : m_records) {
 		if (v.toObject().value("app").toString() == app) {
 			m_rows << v.toObject();
@@ -245,7 +291,8 @@ void LogPage::showDetails(QTreeWidgetItem *item) {
 	const int i = item->data(0, Qt::UserRole).toInt();
 	const int g = item->data(1, Qt::UserRole).toInt();
 	if (i < 0) {
-		return; /* a moment: the list opens and closes it itself */
+		item->setExpanded(!item->isExpanded()); /* a moment: open or close it */
+		return;
 	}
 	if (i >= m_rows.size()) {
 		return;
@@ -258,4 +305,30 @@ void LogPage::showDetails(QTreeWidgetItem *item) {
 	}
 	DetailDialog d(m_rows[i], together, this);
 	d.exec();
+}
+
+void LogPage::showRule(const QString &app) {
+	m_app = app;
+	/* Stand-ins (name lookups, closed ports) have no rule of their own. */
+	m_ruleRow->setVisible(!app.startsWith('('));
+	const QJsonObject apps = m_rules.value("apps").toObject();
+	const QJsonObject rule = apps.value(app).toObject();
+	const QString net = apps.contains(app) ? rule.value("net").toString("internet") : QString();
+	m_net->setCurrentIndex(qMax(0, m_net->findData(net)));
+	m_askEach->setChecked(rule.value("ask").toBool());
+	m_askEach->setEnabled(net == "internet");
+}
+
+void LogPage::ruleChosen() {
+	const QString net = m_net->currentData().toString();
+	QString error;
+	if (net.isEmpty()) {
+		error = m_client->forgetRule(m_app);
+	} else {
+		error = m_client->setAppRule(m_app, net, net == "internet" && m_askEach->isChecked());
+	}
+	if (!error.isEmpty()) {
+		QMessageBox::warning(this, T("WhiteGate"), T("The setting couldn't be changed:") + "\n" + error);
+	}
+	m_askEach->setEnabled(net == "internet");
 }

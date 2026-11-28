@@ -70,7 +70,6 @@ QString AiDialog::question(const QJsonObject &r) {
 AiDialog::AiDialog(const QJsonObject &record, QWidget *parent) : QDialog(parent) {
 	setWindowTitle(T("Ask an AI"));
 	auto *layout = new QVBoxLayout(this);
-	layout->setContentsMargins(14, 12, 14, 16);
 	auto *warn = new QLabel(T("This text will be sent to the service you choose. Check that it contains nothing you want to keep private."), this);
 	warn->setWordWrap(true);
 	layout->addWidget(warn);
@@ -87,7 +86,6 @@ AiDialog::AiDialog(const QJsonObject &record, QWidget *parent) : QDialog(parent)
 	row->addWidget(m_service, 1);
 	layout->addLayout(row);
 	auto *buttons = new QDialogButtonBox(this);
-	buttons->setCenterButtons(true); /* clear of the window's resize corner */
 	QPushButton *go = buttons->addButton(T("Open in browser"), QDialogButtonBox::AcceptRole);
 	buttons->addButton(T("Cancel"), QDialogButtonBox::RejectRole);
 	go->setDefault(true);
