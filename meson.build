@@ -1,6 +1,6 @@
 project('whitegate', ['c', 'cpp'],
   version: '0.1.0',
-  license: 'GPL-3.0-or-later',
+  license: 'MIT',
   default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=debugoptimized'])
 
 add_project_arguments('-DWG_VERSION="' + meson.project_version() + '"', language: ['c', 'cpp'])

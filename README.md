@@ -10,3 +10,5 @@
 
 - 仕様：[docs/spec.md](docs/spec.md)
 - 設計方針：[docs/design.md](docs/design.md)
+
+ライセンス：MIT（[LICENSE](LICENSE)）
