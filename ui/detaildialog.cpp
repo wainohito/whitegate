@@ -21,6 +21,7 @@ DetailDialog::DetailDialog(const QJsonObject &r, const QList<QJsonObject> &toget
 		: QDialog(parent) {
 	setWindowTitle(peerName(r));
 	auto *layout = new QVBoxLayout(this);
+	layout->setContentsMargins(14, 12, 14, 16);
 	auto *form = new QFormLayout;
 	form->setLabelAlignment(Qt::AlignRight);
 	form->addRow(T("Program") + ":", value(programName(r), this));
@@ -69,6 +70,8 @@ DetailDialog::DetailDialog(const QJsonObject &r, const QList<QJsonObject> &toget
 	}
 	layout->addLayout(form);
 	auto *buttons = new QDialogButtonBox(this);
+	/* In the middle, clear of the window's resize corner. */
+	buttons->setCenterButtons(true);
 	QPushButton *ask = buttons->addButton(T("Ask an AI…"), QDialogButtonBox::ActionRole);
 	QPushButton *close = buttons->addButton(T("Close"), QDialogButtonBox::RejectRole);
 	close->setDefault(true);
