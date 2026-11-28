@@ -1,5 +1,5 @@
 qt6 = import('qt6')
-qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Widgets', 'DBus'])
+qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Widgets', 'DBus', 'Network'])
 
 moc = qt6.compile_moc(headers: 'client.h', dependencies: qt6_dep)
 

@@ -3,7 +3,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QStandardPaths>
+#include <unistd.h>
 
 #include "client.h"
 #include "mainwindow.h"
@@ -33,8 +36,33 @@ int main(int argc, char **argv) {
 		QFile f(mark);
 		f.open(QIODevice::WriteOnly);
 	}
+	/* One window per person: opened again (from the menu bar, say), it
+	 * brings the open one forward on the page asked for. */
+	const QString key = QString("whitegate-%1").arg(getuid());
+	{
+		QLocalSocket other;
+		other.connectToServer(key);
+		if (other.waitForConnected(300)) {
+			other.write(parser.value(tab).toUtf8());
+			other.waitForBytesWritten(300);
+			return 0;
+		}
+	}
+	QLocalServer::removeServer(key);
+	QLocalServer server;
+	server.listen(key);
 	Client client;
 	MainWindow w(&client);
+	QObject::connect(&server, &QLocalServer::newConnection, &w, [&] {
+		QLocalSocket *c = server.nextPendingConnection();
+		QObject::connect(c, &QLocalSocket::readyRead, &w, [c, &w] {
+			w.showTab(QString::fromUtf8(c->readAll()).trimmed());
+			w.showNormal();
+			w.raise();
+			w.activateWindow();
+			c->deleteLater();
+		});
+	});
 	w.showTab(parser.value(tab));
 	w.show();
 	return app.exec();
