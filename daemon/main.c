@@ -52,15 +52,51 @@ static bool parse(const uint8_t *p, int len, WgTuple *t, const uint8_t **l4, int
 	return true;
 }
 
+/* Whether a local port has a TCP listener: a connection to it was made
+ * from outside. */
+static bool listening(const WgTuple *t) {
+	const int families[] = { AF_INET, AF_INET6 };
+	bool hit = false;
+	for (int f = 0; f < 2 && !hit; f++) {
+		GArray *socks = wg_sock_dump(families[f], IPPROTO_TCP, 1u << 10 /* TCP_LISTEN */);
+		for (guint i = 0; i < socks->len && !hit; i++) {
+			hit = g_array_index(socks, WgSock, i).t.lport == t->lport;
+		}
+		g_array_free(socks, TRUE);
+	}
+	return hit;
+}
+
 static void note(int group, const uint8_t *src, const uint8_t *dst, WgTuple *t,
 		const uint8_t *l4, uid_t uid, bool have_uid) {
 	const size_t alen = t->family == AF_INET ? 4 : 16;
 	const uint16_t sport = (l4[0] << 8) | l4[1], dport = (l4[2] << 8) | l4[3];
-	const bool out = group == GROUP_OUT;
+	bool out = group == GROUP_OUT;
+	/* A TCP connection already open when WhiteGate started is first seen
+	 * half-way, by any packet but its SYN: an answer from a local service
+	 * means it came from outside. */
+	if (out && t->proto == IPPROTO_TCP && !(l4[13] & 0x02)) {
+		WgTuple probe = *t;
+		probe.lport = sport;
+		if (listening(&probe)) {
+			const uint8_t *tmp = src;
+			src = dst;
+			dst = tmp;
+			const uint16_t p = sport;
+			(void)p;
+			out = false;
+			memcpy(t->local, tmp, alen);
+			memcpy(t->remote, src, alen);
+			t->lport = sport;
+			t->rport = dport;
+			goto attributed;
+		}
+	}
 	memcpy(t->local, out ? src : dst, alen);
 	memcpy(t->remote, out ? dst : src, alen);
 	t->lport = out ? sport : dport;
 	t->rport = out ? dport : sport;
+attributed:;
 	uint32_t inode = 0;
 	uid_t suid = 0;
 	WgProc *p = NULL;

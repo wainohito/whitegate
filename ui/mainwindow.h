@@ -1,0 +1,34 @@
+#pragma once
+
+#include <QMainWindow>
+
+class Client;
+class ListenPage;
+class LogPage;
+class NowPage;
+class QLabel;
+class QStackedWidget;
+class QTabWidget;
+class QTimer;
+
+class MainWindow : public QMainWindow {
+public:
+	explicit MainWindow(Client *client);
+	void showTab(const QString &name);
+
+private:
+	void refresh();
+	void refreshNow();
+	void clearLog();
+	Client *m_client;
+	QStackedWidget *m_stack;
+	QLabel *m_bannerTitle;
+	QLabel *m_bannerText;
+	QTabWidget *m_tabs;
+	LogPage *m_apps;
+	LogPage *m_system;
+	NowPage *m_now;
+	ListenPage *m_listen;
+	QTimer *m_settle;
+	QTimer *m_nowTimer;
+};

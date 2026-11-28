@@ -1,0 +1,106 @@
+#include "aidialog.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDesktopServices>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QSysInfo>
+#include <QUrl>
+#include <QUrlQuery>
+#include <QVBoxLayout>
+
+#include "words.h"
+
+static QString osName() {
+	QFile f("/etc/os-release");
+	if (f.open(QIODevice::ReadOnly)) {
+		const QString s = QString::fromUtf8(f.readAll());
+		const QRegularExpressionMatch m = QRegularExpression("PRETTY_NAME=\"?([^\"\\n]*)").match(s);
+		if (m.hasMatch()) {
+			return m.captured(1);
+		}
+	}
+	return QSysInfo::prettyProductName();
+}
+
+QString AiDialog::question(const QJsonObject &r) {
+	const QString proto = r.value("proto").toString();
+	const int port = r.value("port").toInt();
+	const bool in = r.value("dir").toString() == "in";
+	QStringList l;
+	if (japanese()) {
+		l << "パソコンで次の通信が記録されました。何のための通信か、許可してよいものか、初心者にも分かるように教えてください。";
+		l << "";
+		l << "■ プログラム：" + programName(r);
+		if (!r.value("exe").toString().isEmpty()) l << "  ・実行ファイル：" + r.value("exe").toString();
+		if (!r.value("package").toString().isEmpty()) l << "  ・パッケージ（Debian）：" + r.value("package").toString();
+		if (!r.value("unit").toString().isEmpty()) l << "  ・systemd のサービス：" + r.value("unit").toString();
+		l << "  ・種類：" + QString(r.value("kind").toString() == "system" ? "OS（システム）のプログラム" : "ユーザーのアプリ");
+		l << "■ 向き：" + QString(in ? "外からこのコンピュータへ" : "このコンピュータから外へ");
+		l << "■ 相手：" + (r.value("host").toString().isEmpty() ? QString("（ホスト名不明）") : r.value("host").toString());
+		l << "  ・IP アドレス：" + r.value("ip").toString() + "（" + placeOf(r) + "）";
+		l << QString("■ ポート：%1/%2").arg(port).arg(proto) + (portUse(port, proto).isEmpty() ? QString() : "（" + portUse(port, proto) + "）");
+		l << QString("■ 回数：%1 回（最初：%2、最後：%3）").arg((qint64)r.value("count").toDouble())
+			.arg(when((qint64)r.value("first").toDouble()), when((qint64)r.value("last").toDouble()));
+		l << "■ OS：" + osName();
+	} else {
+		l << "My computer recorded the connection below. Please explain, for a beginner, what it is for and whether it is safe to allow.";
+		l << "";
+		l << "- Program: " + programName(r);
+		if (!r.value("exe").toString().isEmpty()) l << "  - Executable: " + r.value("exe").toString();
+		if (!r.value("package").toString().isEmpty()) l << "  - Debian package: " + r.value("package").toString();
+		if (!r.value("unit").toString().isEmpty()) l << "  - systemd service: " + r.value("unit").toString();
+		l << "- Direction: " + QString(in ? "incoming" : "outgoing");
+		l << "- Other end: " + (r.value("host").toString().isEmpty() ? QString("(no host name)") : r.value("host").toString());
+		l << "  - IP address: " + r.value("ip").toString() + " (" + placeOf(r) + ")";
+		l << QString("- Port: %1/%2").arg(port).arg(proto);
+		l << QString("- Seen %1 times").arg((qint64)r.value("count").toDouble());
+		l << "- OS: " + osName();
+	}
+	return l.join('\n');
+}
+
+AiDialog::AiDialog(const QJsonObject &record, QWidget *parent) : QDialog(parent) {
+	setWindowTitle(T("Ask an AI"));
+	auto *layout = new QVBoxLayout(this);
+	auto *warn = new QLabel(T("This text will be sent to the service you choose. Check that it contains nothing you want to keep private."), this);
+	warn->setWordWrap(true);
+	layout->addWidget(warn);
+	m_text = new QPlainTextEdit(question(record), this);
+	m_text->setMinimumSize(520, 260);
+	layout->addWidget(m_text, 1);
+	auto *row = new QHBoxLayout;
+	row->addWidget(new QLabel(T("Ask:"), this));
+	m_service = new QComboBox(this);
+	m_service->addItem("ChatGPT", "https://chatgpt.com/?q=");
+	m_service->addItem("Claude", "https://claude.ai/new?q=");
+	m_service->addItem("Microsoft Copilot", "https://copilot.microsoft.com/?q=");
+	m_service->addItem("Google Gemini", "https://gemini.google.com/app");
+	row->addWidget(m_service, 1);
+	layout->addLayout(row);
+	auto *buttons = new QDialogButtonBox(this);
+	QPushButton *go = buttons->addButton(T("Open in browser"), QDialogButtonBox::AcceptRole);
+	buttons->addButton(T("Cancel"), QDialogButtonBox::RejectRole);
+	go->setDefault(true);
+	connect(buttons, &QDialogButtonBox::accepted, this, [this] { open(); });
+	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+	layout->addWidget(buttons);
+}
+
+void AiDialog::open() {
+	const QString text = m_text->toPlainText();
+	QApplication::clipboard()->setText(text);
+	QString url = m_service->currentData().toString();
+	if (url.endsWith("?q=")) {
+		url += QString::fromUtf8(QUrl::toPercentEncoding(text));
+	}
+	QDesktopServices::openUrl(QUrl(url));
+	accept();
+}

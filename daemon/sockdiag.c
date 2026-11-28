@@ -32,6 +32,7 @@ typedef struct {
 	int family;
 	uint8_t proto;
 	bool one;
+	bool found;
 	uint32_t inode;
 	uid_t uid;
 } Collect;
@@ -40,6 +41,7 @@ static int on_msg(const struct nlmsghdr *nlh, void *data) {
 	Collect *c = data;
 	const struct inet_diag_msg *m = mnl_nlmsg_get_payload(nlh);
 	if (c->one) {
+		c->found = true;
 		c->inode = m->idiag_inode;
 		c->uid = m->idiag_uid;
 		return MNL_CB_OK;
@@ -94,6 +96,29 @@ static bool request(Collect *c, int family, uint8_t proto, uint32_t states,
 	return ret >= 0;
 }
 
+/* The socket listening on a local port (for a connection still in its
+ * handshake, which has no socket of its own yet). */
+static bool listener_of(const WgTuple *t, uint32_t *inode, uid_t *uid) {
+	const int families[] = { t->family, t->family == AF_INET ? AF_INET6 : AF_INET };
+	for (int f = 0; f < 2; f++) {
+		GArray *socks = wg_sock_dump(families[f], IPPROTO_TCP, 1u << 10 /* TCP_LISTEN */);
+		bool hit = false;
+		for (guint i = 0; i < socks->len && !hit; i++) {
+			const WgSock *s = &g_array_index(socks, WgSock, i);
+			if (s->t.lport == t->lport && s->inode) {
+				*inode = s->inode;
+				*uid = s->uid;
+				hit = true;
+			}
+		}
+		g_array_free(socks, TRUE);
+		if (hit) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool wg_sock_lookup(const WgTuple *t, uint32_t *inode, uid_t *uid) {
 	if (!nl) {
 		return false;
@@ -106,6 +131,11 @@ bool wg_sock_lookup(const WgTuple *t, uint32_t *inode, uid_t *uid) {
 		*inode = c.inode;
 		*uid = c.uid;
 		return true;
+	}
+	/* Found, but a request socket (SYN_RECV) without an inode: its
+	 * listener is the service. */
+	if (t->proto == IPPROTO_TCP) {
+		return listener_of(t, inode, uid);
 	}
 	return false;
 }

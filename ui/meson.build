@@ -1,0 +1,15 @@
+qt6 = import('qt6')
+qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Widgets', 'DBus'])
+
+moc = qt6.compile_moc(headers: 'client.h', dependencies: qt6_dep)
+
+executable('whitegate', moc,
+  'main.cpp', 'client.cpp', 'words.cpp', 'logpage.cpp', 'nowpage.cpp',
+  'listenpage.cpp', 'aidialog.cpp', 'mainwindow.cpp',
+  dependencies: qt6_dep,
+  install: true)
+
+install_data('../data/whitegate.desktop',
+  install_dir: get_option('datadir') / 'applications')
+install_data('../data/whitegate-firstrun.desktop',
+  install_dir: get_option('sysconfdir') / 'xdg' / 'autostart')
