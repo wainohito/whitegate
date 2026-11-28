@@ -97,7 +97,7 @@ QString T(const char *english) {
 		{ "(no name known)", "（名前は不明）" },
 		{ "Address", "アドレス" },
 		{ "First", "最初" },
-		{ "At the same time", "同時に通信した先" },
+		{ "At the same time", "同時通信先" },
 		{ "Path", "パス" },
 		{ "Log mode: recording only, nothing is blocked. Use the computer as usual for a while.",
 		  "記録モード：通信は止めずに記録だけしています。しばらく、ふだんどおりに使ってください。" },

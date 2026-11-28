@@ -60,7 +60,11 @@ DetailDialog::DetailDialog(const QJsonObject &r, const QList<QJsonObject> &toget
 			list->setSelectionMode(QAbstractItemView::NoSelection);
 			const int row = list->sizeHintForRow(0) > 0 ? list->sizeHintForRow(0) : 18;
 			list->setFixedHeight(row * qMin(6, (int)names.size()) + 2 * list->frameWidth() + 2);
-			form->addRow(QString("%1 (%2):").arg(T("At the same time")).arg(names.size()), list);
+			/* The count under the label, so the labels stay narrow. */
+			auto *label = new QLabel(T("At the same time") + ":\n" +
+				(japanese() ? QString("%1 か所").arg(names.size()) : QString("%1 places").arg(names.size())), this);
+			label->setAlignment(Qt::AlignRight | Qt::AlignTop);
+			form->addRow(label, list);
 		}
 	}
 	layout->addLayout(form);
