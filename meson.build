@@ -1,0 +1,40 @@
+project('whitegate', ['c', 'cpp'],
+  version: '0.1.0',
+  license: 'GPL-3.0-or-later',
+  default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=debugoptimized'])
+
+add_project_arguments('-DWG_VERSION="' + meson.project_version() + '"', language: ['c', 'cpp'])
+add_project_arguments('-Wno-unused-parameter', language: ['c', 'cpp'])
+
+glib = dependency('glib-2.0')
+gio = dependency('gio-2.0')
+gio_unix = dependency('gio-unix-2.0')
+json_glib = dependency('json-glib-1.0')
+mnl = dependency('libmnl')
+nflog = dependency('libnetfilter_log')
+
+libexecdir = get_option('prefix') / get_option('libexecdir') / 'whitegate'
+
+wg_core = static_library('wgcore',
+  'daemon/addr.c', 'daemon/dns.c', 'daemon/sockdiag.c', 'daemon/proc.c',
+  'daemon/appinfo.c', 'daemon/store.c', 'daemon/nft.c', 'daemon/dbus.c',
+  dependencies: [glib, gio, gio_unix, json_glib, mnl])
+
+executable('whitegated', 'daemon/main.c',
+  link_with: wg_core,
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog],
+  install: true, install_dir: libexecdir)
+
+install_data('data/whitegated.service',
+  install_dir: get_option('prefix') / 'lib' / 'systemd' / 'system')
+install_data('data/org.whitegate.Daemon1.conf',
+  install_dir: get_option('datadir') / 'dbus-1' / 'system.d')
+
+test('dns', executable('test-dns', 'tests/test_dns.c', 'daemon/dns.c', 'daemon/addr.c',
+  dependencies: [glib, json_glib], build_by_default: false))
+test('addr', executable('test-addr', 'tests/test_addr.c', 'daemon/addr.c',
+  dependencies: [glib, json_glib], build_by_default: false))
+
+if get_option('ui')
+  subdir('ui')
+endif
