@@ -2,18 +2,22 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDateTime>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QProcess>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabWidget>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include "adblockpage.h"
@@ -97,6 +101,17 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	file->addAction(T("Clear the record…"), this, [this] { clearLog(); });
 	file->addSeparator();
 	file->addAction(japanese() ? "終了" : "Quit", QKeySequence::Quit, qApp, &QApplication::quit);
+
+	/* In ZacOS, its Help Center has a page on WhiteGate; elsewhere the
+	 * project's page explains it. */
+	QMenu *help = menuBar()->addMenu(japanese() ? "ヘルプ" : "Help");
+	help->addAction(japanese() ? "WhiteGate のヘルプ" : "WhiteGate Help", QKeySequence::HelpContents, this, [] {
+		if (!QStandardPaths::findExecutable("zacos9-help").isEmpty() &&
+				QProcess::startDetached("zacos9-help", { "zacos9/security.html" })) {
+			return;
+		}
+		QDesktopServices::openUrl(QUrl("https://github.com/wainohito/whitegate#readme"));
+	});
 
 	/* The log changes often while apps start: once a second at most. */
 	m_settle = new QTimer(this);
