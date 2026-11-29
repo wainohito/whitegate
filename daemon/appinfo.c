@@ -6,6 +6,7 @@
 
 typedef struct {
 	char *desktop, *name, *name_ja, *icon;
+	bool browser;
 } Desktop;
 
 static GHashTable *by_exec;   /* program base name -> Desktop */
@@ -65,6 +66,9 @@ static void index_dir(const char *dir) {
 					g_clear_pointer(&e->name_ja, g_free);
 				}
 				e->icon = g_key_file_get_string(kf, "Desktop Entry", "Icon", NULL);
+				char *cats = g_key_file_get_string(kf, "Desktop Entry", "Categories", NULL);
+				e->browser = cats && strstr(cats, "WebBrowser");
+				g_free(cats);
 				g_hash_table_insert(by_exec, g_strdup(prog), e);
 			}
 			g_free(prog);
@@ -150,6 +154,7 @@ void wg_appinfo_fill(WgProc *p) {
 		p->name = g_strdup(d->name);
 		p->name_ja = g_strdup(d->name_ja);
 		p->icon = g_strdup(d->icon);
+		p->browser = d->browser;
 	} else if (p->unit) {
 		p->name = unit_description(p->unit);
 	}

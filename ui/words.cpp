@@ -166,6 +166,8 @@ QString T(const char *english) {
 		{ "This place is new for this app.", "このアプリにとって新しい通信先です。" },
 		{ "From", "相手" },
 		{ "Name not known", "名前不明" },
+		{ "And %1 other places, answered together:", "ほかに %1 か所（まとめて答えます）：" },
+		{ "The answer also applies to the rest of %1.", "答えは %1 全体（同じドメイン）に適用します。" },
 		{ "Server name", "サーバ名" },
 		{ "Looking up…", "調べています…" },
 		{ "None", "なし" },

@@ -31,6 +31,7 @@ typedef struct {
 	char *name_ja;  /* its Name[ja]=, or NULL */
 	char *icon;
 	char *package;  /* the Debian package of the program, or NULL */
+	bool browser;   /* a web browser (its desktop file says WebBrowser) */
 } WgProc;
 
 /* addr.c */
@@ -106,6 +107,10 @@ void wg_rules_set_peer(const char *service, const char *ip, gint64 expires);
 void wg_rules_forget(const char *app);
 WgVerdict wg_decide_out(const WgProc *p, const WgTuple *t, const char *host);
 WgVerdict wg_decide_in(const WgProc *service, const WgTuple *t);
+
+/* site.c */
+char *wg_site(const char *host);
+char *wg_place_rule(const WgProc *p, const char *host, const char *ip);
 
 /* queue.c */
 #define WG_QUEUE_OUT 2211

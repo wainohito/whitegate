@@ -45,9 +45,43 @@ static QLabel *bold(const QString &text, QWidget *parent) {
 	return l;
 }
 
+/* "And 3 other places: a.com, b.net, c.org": the places the same program
+ * tried while the question was shown, answered with it. */
+static QString othersText(const QJsonObject &q) {
+	const QJsonArray others = q.value("others").toArray();
+	if (others.isEmpty()) {
+		return QString();
+	}
+	QStringList names;
+	for (const auto &v : others) {
+		const QJsonObject o = v.toObject();
+		const QString n = o.value("site").toString().isEmpty()
+			? (o.value("host").toString().isEmpty() ? o.value("ip").toString() : o.value("host").toString())
+			: o.value("site").toString();
+		if (!names.contains(n)) {
+			names << n;
+		}
+	}
+	const int total = others.size() + q.value("more").toInt();
+	QString shown = names.mid(0, 12).join(japanese() ? "、" : ", ");
+	if (names.size() > 12 || q.value("more").toInt() > 0) {
+		shown += " …";
+	}
+	return T("And %1 other places, answered together:").arg(total) + "\n" + shown;
+}
+
 void Agent::ask(const QJsonObject &q) {
 	const uint id = (uint)q.value("id").toInt();
-	if (!id || m_open.contains(id)) {
+	if (!id) {
+		return;
+	}
+	if (QDialog *open = m_open.value(id)) {
+		/* The same question with more places. */
+		if (auto *others = open->findChild<QLabel *>("others")) {
+			others->setText(othersText(q));
+			others->setVisible(!others->text().isEmpty());
+			open->adjustSize();
+		}
 		return;
 	}
 	const bool in = q.value("dir").toString() == "in";
@@ -123,11 +157,22 @@ void Agent::ask(const QJsonObject &q) {
 	grid->setColumnStretch(1, 1);
 	texts->addLayout(grid);
 	if (!in) {
-		auto *why = new QLabel(kind == "host" ? T("This place is new for this app.")
-			: T("This app has not been allowed yet."), d);
-		why->setWordWrap(true);
-		texts->addWidget(why);
+		QString why = kind == "host" ? T("This place is new for this app.") : T("This app has not been allowed yet.");
+		/* A browser's answer is for the whole site. */
+		const QString site = q.value("site").toString();
+		if (kind == "host" && !site.isEmpty()) {
+			why += "\n" + T("The answer also applies to the rest of %1.").arg(site);
+		}
+		auto *whyLabel = new QLabel(why, d);
+		whyLabel->setWordWrap(true);
+		texts->addWidget(whyLabel);
 	}
+	auto *others = new QLabel(othersText(q), d);
+	others->setObjectName("others");
+	others->setWordWrap(true);
+	others->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	others->setVisible(!others->text().isEmpty());
+	texts->addWidget(others);
 	top->addLayout(texts, 1);
 	layout->addLayout(top);
 	const int seconds = q.value("seconds").toInt(30);

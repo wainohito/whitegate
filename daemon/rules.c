@@ -160,6 +160,14 @@ WgVerdict wg_decide_out(const WgProc *p, const WgTuple *t, const char *host) {
 		? json_object_get_object_member(rule, "hosts") : NULL;
 	const char *v = hosts && json_object_has_member(hosts, key)
 		? json_object_get_string_member_with_default(hosts, key, "") : "";
+	if (!*v && hosts) {
+		/* A browser's answer covers the whole site: *.yahoo.co.jp. */
+		char *site = wg_place_rule(p, host, ip);
+		if (json_object_has_member(hosts, site)) {
+			v = json_object_get_string_member_with_default(hosts, site, "");
+		}
+		g_free(site);
+	}
 	g_free(ip);
 	if (strcmp(v, "allow") == 0) {
 		return WG_ALLOW;

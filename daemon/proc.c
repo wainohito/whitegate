@@ -303,6 +303,10 @@ void wg_proc_to_json(const WgProc *p, JsonBuilder *b) {
 	member(b, "unit", p->unit);
 	member(b, "package", p->package);
 	member(b, "cmdline", p->cmdline);
+	if (p->browser) {
+		json_builder_set_member_name(b, "browser");
+		json_builder_add_boolean_value(b, TRUE);
+	}
 	if (p->uid != (uid_t)-1) {
 		json_builder_set_member_name(b, "uid");
 		json_builder_add_int_value(b, p->uid);
