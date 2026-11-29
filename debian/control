@@ -11,13 +11,14 @@ Build-Depends: debhelper-compat (= 13),
                libnetfilter-log-dev,
                libnetfilter-queue-dev,
                libpsl-dev,
+               libsoup-3.0-dev,
                qt6-base-dev
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 
 Package: whitegate
 Architecture: linux-any
-Depends: ${shlibs:Depends}, ${misc:Depends}, nftables, dbus
+Depends: ${shlibs:Depends}, ${misc:Depends}, nftables, dbus, glib-networking, ca-certificates
 Description: personal firewall that allows only what you choose
  WhiteGate shows which programs talk to the Internet, the local network or
  nobody, and which services wait for connections from other computers, in

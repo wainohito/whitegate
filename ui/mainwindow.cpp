@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "adblockpage.h"
 #include "blockedpage.h"
 #include "client.h"
 #include "rulespage.h"
@@ -77,12 +78,14 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	m_listen = new ListenPage(m_client, m_tabs);
 	m_blocked = new BlockedPage(m_client, m_tabs);
 	m_rules = new RulesPage(m_client, m_tabs);
+	m_adblock = new AdblockPage(m_client, m_tabs);
 	m_tabs->addTab(m_apps, T("Apps"));
 	m_tabs->addTab(m_system, T("System"));
 	m_tabs->addTab(m_now, T("Now"));
 	m_tabs->addTab(m_listen, T("Open to others"));
 	m_tabs->addTab(m_blocked, T("Blocked connections"));
 	m_tabs->addTab(m_rules, T("Rules"));
+	m_tabs->addTab(m_adblock, T("Ads and trackers"));
 	m_stack->addWidget(m_tabs);
 	layout->addWidget(m_stack, 1);
 	setCentralWidget(central);
@@ -114,7 +117,7 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 			m_listen->setListeners(m_client->listeners(), m_client->rules());
 		}
 	});
-	resize(880, 540);
+	resize(920, 680);
 	refresh();
 }
 
@@ -124,6 +127,7 @@ void MainWindow::showTab(const QString &name) {
 	else if (name == "listen") m_tabs->setCurrentWidget(m_listen);
 	else if (name == "blocked") m_tabs->setCurrentWidget(m_blocked);
 	else if (name == "rules") m_tabs->setCurrentWidget(m_rules);
+	else if (name == "adblock") m_tabs->setCurrentWidget(m_adblock);
 	else m_tabs->setCurrentWidget(m_apps);
 }
 
@@ -156,6 +160,7 @@ void MainWindow::refresh() {
 	m_system->setRecords(log, rules);
 	m_blocked->setRecords(log);
 	m_rules->setRules(rules, log);
+	m_adblock->setState(m_client->adblock(), mode);
 	if (m_tabs->currentWidget() == m_listen) {
 		m_listen->setListeners(m_client->listeners(), m_client->rules());
 	}

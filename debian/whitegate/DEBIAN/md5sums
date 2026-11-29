@@ -1,6 +1,6 @@
-eb34dc3f116bbd2f953a1627ed6ee180  usr/bin/whitegate
+fbec3d3660d98e02c65dfd43ebb3fa0a  usr/bin/whitegate
 f0d781a471ff5e75a5d36ff7de6cd874  usr/lib/systemd/system/whitegated.service
-29967670c7f0255962e5cf5e4fb8c54e  usr/libexec/whitegate/whitegated
+39b12d3ffcc9b0b5deeb93fa08837255  usr/libexec/whitegate/whitegated
 ad8340b1301abab0138923061b735d1f  usr/share/applications/whitegate.desktop
 d9f6e220fd3cce3335234562c123ac0c  usr/share/dbus-1/system.d/org.whitegate.Daemon1.conf
 161fe0e865b309e576f497526b5a879c  usr/share/doc/whitegate/changelog.gz

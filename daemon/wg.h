@@ -112,6 +112,15 @@ WgVerdict wg_decide_in(const WgProc *service, const WgTuple *t);
 char *wg_site(const char *host);
 char *wg_place_rule(const WgProc *p, const char *host, const char *ip);
 
+/* adblock.c */
+void wg_adblock_init(const char *state);
+void wg_adblock_save(void);
+const char *wg_adblock_match(const char *host);
+void wg_adblock_count(const char *host, const char *list, const char *program);
+void wg_adblock_update(bool all);
+char *wg_adblock_json(void);
+bool wg_adblock_set(const char *json, char **error);
+
 /* queue.c */
 #define WG_QUEUE_OUT 2211
 #define WG_QUEUE_IN 2212

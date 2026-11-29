@@ -100,3 +100,15 @@ QString Client::forgetRule(const QString &app) const {
 QString Client::answer(uint id, const QJsonObject &a) const {
 	return change("Answer", { QVariant::fromValue(id), QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact)) });
 }
+
+QJsonObject Client::adblock() const {
+	return QJsonDocument::fromJson(call("GetAdblock").toUtf8()).object();
+}
+
+QString Client::setAdblock(const QJsonObject &c) const {
+	return change("SetAdblock", { QString::fromUtf8(QJsonDocument(c).toJson(QJsonDocument::Compact)) });
+}
+
+QString Client::updateAdblock() const {
+	return change("UpdateAdblock", {});
+}

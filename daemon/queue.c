@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <time.h>
+#include <unistd.h>
 
 #define ASK_SECS 30
 /* "Allow this once": the same question isn't asked again for this long. */
@@ -203,6 +204,20 @@ static int on_packet(struct nfq_q_handle *qh, struct nfgenmsg *msg, struct nfq_d
 	wg_tuple_fill(&t, src, dst, l4, out);
 	WgProc *p = wg_attribute(&t, out);
 	const char *dns = wg_dns_name(t.family, t.remote);
+	if (p->pid == getpid()) {
+		/* whitegated itself (fetching filter lists). */
+		wg_proc_free(p);
+		verdict(qh, id, true);
+		return 0;
+	}
+	const char *list = out ? wg_adblock_match(dns) : NULL;
+	if (list) {
+		/* An ad or tracker on a chosen list: refused, never asked. */
+		wg_adblock_count(dns, list, p->name_ja ? p->name_ja : p->name);
+		wg_proc_free(p);
+		verdict(qh, id, false);
+		return 0;
+	}
 	if (!out && strcmp(p->app_id, "(closed)") == 0) {
 		/* Nothing listens: the system says so itself. */
 		wg_store_add(p, "in", &t, dns, false);

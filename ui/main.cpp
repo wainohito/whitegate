@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
 	QCommandLineParser parser;
 	parser.addHelpOption();
 	parser.addVersionOption();
-	QCommandLineOption tab("show", "Open on a page: apps, system, now, listen, blocked or rules.", "page", "apps");
+	QCommandLineOption tab("show", "Open on a page: apps, system, now, listen, blocked, rules or adblock.", "page", "apps");
 	parser.addOption(tab);
 	QCommandLineOption first("first-run", "At login: open once, the first time, to explain log mode.");
 	parser.addOption(first);

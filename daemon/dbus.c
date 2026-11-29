@@ -28,6 +28,9 @@ static const char XML[] =
 	"  <method name='ForgetRule'><arg type='s' direction='in'/></method>"
 	"  <method name='GetPending'><arg type='s' direction='out'/></method>"
 	"  <method name='Answer'><arg type='u' direction='in'/><arg type='s' direction='in'/></method>"
+	"  <method name='GetAdblock'><arg type='s' direction='out'/></method>"
+	"  <method name='SetAdblock'><arg type='s' direction='in'/></method>"
+	"  <method name='UpdateAdblock'/>"
 	"  <signal name='Changed'><arg type='s'/></signal>"
 	"  <signal name='Ask'><arg type='s'/></signal>"
 	"  <signal name='AskDone'><arg type='u'/></signal>"
@@ -275,7 +278,7 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 		const char *method, GVariant *params, GDBusMethodInvocation *inv, gpointer data) {
 	char *json = NULL;
 	static const char *const changes[] = { "ClearLog", "SetMode", "StartProtection", "SetAppRule",
-		"SetHostRule", "SetServiceRule", "ForgetRule", "Answer", NULL };
+		"SetHostRule", "SetServiceRule", "ForgetRule", "Answer", "SetAdblock", "UpdateAdblock", NULL };
 	for (int i = 0; changes[i]; i++) {
 		if (strcmp(method, changes[i]) == 0 && !may_change(sender)) {
 			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.NotAllowed",
@@ -285,6 +288,23 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 	}
 	if (strcmp(method, "GetRules") == 0) {
 		json = wg_rules_json();
+	} else if (strcmp(method, "GetAdblock") == 0) {
+		json = wg_adblock_json();
+	} else if (strcmp(method, "UpdateAdblock") == 0) {
+		wg_adblock_update(true);
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "SetAdblock") == 0) {
+		const char *change = NULL;
+		g_variant_get(params, "(&s)", &change);
+		char *error = NULL;
+		if (!wg_adblock_set(change, &error)) {
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.Invalid", error);
+			g_free(error);
+			return;
+		}
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
 	} else if (strcmp(method, "GetPending") == 0) {
 		json = wg_queue_pending_json();
 	} else if (strcmp(method, "SetMode") == 0 || strcmp(method, "StartProtection") == 0) {

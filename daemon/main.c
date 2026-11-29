@@ -149,6 +149,7 @@ static gboolean on_tick(gpointer data) {
 
 static gboolean on_save(gpointer data) {
 	wg_store_save();
+	wg_adblock_save();
 	return G_SOURCE_CONTINUE;
 }
 
@@ -167,6 +168,7 @@ int main(int argc, char **argv) {
 	wg_appinfo_init();
 	wg_store_init(state);
 	wg_rules_init(state);
+	wg_adblock_init(state);
 	if (!wg_sock_init()) {
 		return 1;
 	}
@@ -184,5 +186,6 @@ int main(int argc, char **argv) {
 	g_main_loop_run(loop);
 	wg_nft_remove();
 	wg_store_save();
+	wg_adblock_save();
 	return 0;
 }

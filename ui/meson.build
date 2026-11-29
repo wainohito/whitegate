@@ -6,7 +6,7 @@ moc = qt6.compile_moc(headers: 'client.h', dependencies: qt6_dep)
 executable('whitegate', moc,
   'main.cpp', 'client.cpp', 'words.cpp', 'logpage.cpp', 'nowpage.cpp',
   'listenpage.cpp', 'aidialog.cpp', 'detaildialog.cpp', 'mainwindow.cpp',
-  'blockedpage.cpp', 'rulespage.cpp', 'agent.cpp',
+  'blockedpage.cpp', 'rulespage.cpp', 'agent.cpp', 'adblockpage.cpp',
   dependencies: qt6_dep,
   install: true)
 

@@ -2,6 +2,7 @@
 
 #include <QMainWindow>
 
+class AdblockPage;
 class BlockedPage;
 class Client;
 class QComboBox;
@@ -31,6 +32,7 @@ private:
 	QLabel *m_icon;
 	BlockedPage *m_blocked;
 	RulesPage *m_rules;
+	AdblockPage *m_adblock;
 	Client *m_client;
 	QStackedWidget *m_stack;
 	QLabel *m_bannerTitle;

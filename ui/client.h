@@ -28,6 +28,9 @@ public:
 	QString setServiceRule(const QString &service, const QString &accept) const;
 	QString forgetRule(const QString &app) const;
 	QString answer(uint id, const QJsonObject &answer) const;
+	QJsonObject adblock() const;
+	QString setAdblock(const QJsonObject &change) const;
+	QString updateAdblock() const;
 signals:
 	void changed(const QString &what);
 	void asked(const QJsonObject &question);

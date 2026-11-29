@@ -14,6 +14,7 @@ mnl = dependency('libmnl')
 nflog = dependency('libnetfilter_log')
 nfqueue = dependency('libnetfilter_queue')
 psl = dependency('libpsl')
+soup = dependency('libsoup-3.0')
 
 libexecdir = get_option('prefix') / get_option('libexecdir') / 'whitegate'
 
@@ -21,11 +22,12 @@ wg_core = static_library('wgcore',
   'daemon/addr.c', 'daemon/dns.c', 'daemon/sockdiag.c', 'daemon/proc.c',
   'daemon/appinfo.c', 'daemon/store.c', 'daemon/nft.c', 'daemon/dbus.c',
   'daemon/attrib.c', 'daemon/rules.c', 'daemon/queue.c', 'daemon/site.c',
-  dependencies: [glib, gio, gio_unix, json_glib, mnl, nfqueue, psl])
+  'daemon/adblock.c',
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nfqueue, psl, soup])
 
 executable('whitegated', 'daemon/main.c',
   link_with: wg_core,
-  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog, nfqueue, psl],
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog, nfqueue, psl, soup],
   install: true, install_dir: libexecdir)
 
 install_data('data/whitegated.service',
