@@ -31,6 +31,10 @@ static const char XML[] =
 	"  <method name='GetAdblock'><arg type='s' direction='out'/></method>"
 	"  <method name='SetAdblock'><arg type='s' direction='in'/></method>"
 	"  <method name='UpdateAdblock'/>"
+	"  <method name='SetEnabled'><arg type='b' direction='in'/></method>"
+	"  <method name='Pause'><arg type='u' direction='in'/></method>"
+	"  <method name='AllowFor'><arg type='s' direction='in'/><arg type='u' direction='in'/></method>"
+	"  <method name='RegisterAgent'/>"
 	"  <signal name='Changed'><arg type='s'/></signal>"
 	"  <signal name='Ask'><arg type='s'/></signal>"
 	"  <signal name='AskDone'><arg type='u'/></signal>"
@@ -56,6 +60,21 @@ static char *status_json(void) {
 	json_builder_add_int_value(b, (gint64)wg_dns_count());
 	json_builder_set_member_name(b, "version");
 	json_builder_add_string_value(b, WG_VERSION);
+	/* Whether it is stopping anything right now, and why not. */
+	json_builder_set_member_name(b, "desktops");
+	json_builder_add_int_value(b, wg_rules_agents());
+	json_builder_set_member_name(b, "resting");
+	json_builder_add_boolean_value(b, wg_rules_resting());
+	json_builder_set_member_name(b, "paused_until");
+	json_builder_add_int_value(b, wg_rules_paused_until());
+	char *temp = wg_rules_temporary_json();
+	JsonParser *tp = json_parser_new();
+	if (json_parser_load_from_data(tp, temp, -1, NULL)) {
+		json_builder_set_member_name(b, "allowed_for_now");
+		json_builder_add_value(b, json_node_copy(json_parser_get_root(tp)));
+	}
+	g_object_unref(tp);
+	g_free(temp);
 	json_builder_end_object(b);
 	return wg_json_finish(b);
 }
@@ -176,8 +195,41 @@ static bool may_change(const char *sender) {
 	return false;
 }
 
+/* The agents in desktop sessions: while one is there, someone can be
+ * asked. Each is followed until it leaves the bus (logout, crash). */
+static GHashTable *agent_watch; /* unique name -> watch id */
+
+static void agent_gone(GDBusConnection *c, const char *name, gpointer data) {
+	guint id = GPOINTER_TO_UINT(g_hash_table_lookup(agent_watch, name));
+	g_hash_table_remove(agent_watch, name);
+	if (id) {
+		g_bus_unwatch_name(id);
+	}
+	wg_rules_set_agents(g_hash_table_size(agent_watch));
+	g_message("desktop agent %s left (%u left)", name, g_hash_table_size(agent_watch));
+	wg_dbus_changed("mode");
+}
+
+static void register_agent(GDBusConnection *c, const char *sender) {
+	if (!agent_watch) {
+		agent_watch = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	}
+	if (g_hash_table_contains(agent_watch, sender)) {
+		return;
+	}
+	g_hash_table_insert(agent_watch, g_strdup(sender), GUINT_TO_POINTER(0));
+	const guint id = g_bus_watch_name_on_connection(c, sender, G_BUS_NAME_WATCHER_FLAGS_NONE,
+		NULL, agent_gone, NULL, NULL);
+	if (g_hash_table_contains(agent_watch, sender)) {
+		g_hash_table_replace(agent_watch, g_strdup(sender), GUINT_TO_POINTER(id));
+	}
+	wg_rules_set_agents(g_hash_table_size(agent_watch));
+	g_message("desktop agent %s here (%u)", sender, g_hash_table_size(agent_watch));
+	wg_dbus_changed("mode");
+}
+
 static bool valid_mode(const char *m) {
-	return strcmp(m, "log") == 0 || strcmp(m, "normal") == 0 || strcmp(m, "hard") == 0;
+	return strcmp(m, "off") == 0 || strcmp(m, "log") == 0 || strcmp(m, "normal") == 0 || strcmp(m, "hard") == 0;
 }
 
 static void set_mode(const char *mode) {
@@ -278,7 +330,8 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 		const char *method, GVariant *params, GDBusMethodInvocation *inv, gpointer data) {
 	char *json = NULL;
 	static const char *const changes[] = { "ClearLog", "SetMode", "StartProtection", "SetAppRule",
-		"SetHostRule", "SetServiceRule", "ForgetRule", "Answer", "SetAdblock", "UpdateAdblock", NULL };
+		"SetHostRule", "SetServiceRule", "ForgetRule", "Answer", "SetAdblock", "UpdateAdblock",
+		"SetEnabled", "Pause", "AllowFor", NULL };
 	for (int i = 0; changes[i]; i++) {
 		if (strcmp(method, changes[i]) == 0 && !may_change(sender)) {
 			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.NotAllowed",
@@ -286,7 +339,36 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 			return;
 		}
 	}
-	if (strcmp(method, "GetRules") == 0) {
+	if (strcmp(method, "RegisterAgent") == 0) {
+		register_agent(c, sender);
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "SetEnabled") == 0) {
+		gboolean on = FALSE;
+		g_variant_get(params, "(b)", &on);
+		if (on != (strcmp(wg_rules_mode(), "off") != 0)) {
+			set_mode(on ? wg_rules_last_mode() : "off");
+		}
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "Pause") == 0) {
+		guint32 seconds = 0;
+		g_variant_get(params, "(u)", &seconds);
+		wg_rules_pause(seconds);
+		g_message(seconds ? "paused for %u s" : "pause ended", seconds);
+		wg_dbus_changed("mode");
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "AllowFor") == 0) {
+		const char *name = NULL;
+		guint32 seconds = 0;
+		g_variant_get(params, "(&su)", &name, &seconds);
+		wg_rules_allow_for(name, seconds);
+		g_message("%s allowed for %u s", name, seconds);
+		wg_dbus_changed("mode");
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "GetRules") == 0) {
 		json = wg_rules_json();
 	} else if (strcmp(method, "GetAdblock") == 0) {
 		json = wg_adblock_json();

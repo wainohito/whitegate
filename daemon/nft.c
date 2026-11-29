@@ -81,6 +81,10 @@ static bool nft(const char *input) {
 }
 
 bool wg_nft_apply(const char *mode) {
+	if (strcmp(mode, "off") == 0) {
+		nft(FLUSH); /* nothing at all: not even recorded */
+		return true;
+	}
 	return nft(strcmp(mode, "log") == 0 ? LOG_RULES : PROTECT_RULES);
 }
 

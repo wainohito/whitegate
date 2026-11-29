@@ -31,10 +31,15 @@ public:
 	QJsonObject adblock() const;
 	QString setAdblock(const QJsonObject &change) const;
 	QString updateAdblock() const;
+	QString setEnabled(bool on) const;
+	/* This desktop session can be asked (the agent says so at start). */
+	void registerAgent() const;
 signals:
 	void changed(const QString &what);
 	void asked(const QJsonObject &question);
 	void askDone(uint id);
+	/* whitegated (re)started: say again what was said to it. */
+	void serviceStarted();
 private slots:
 	void onChanged(const QString &what);
 	void onAsk(const QString &json);

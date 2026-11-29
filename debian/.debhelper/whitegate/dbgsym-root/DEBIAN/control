@@ -4,9 +4,9 @@ Version: 0.1.0
 Auto-Built-Package: debug-symbols
 Architecture: amd64
 Maintainer: wainohito <340108597+wainohito@users.noreply.github.com>
-Installed-Size: 3659
+Installed-Size: 3655
 Depends: whitegate (= 0.1.0)
 Section: debug
 Priority: optional
 Description: debug symbols for whitegate
-Build-Ids: b70732626712e38446c5c8d0657dff87ea6b2bf8 ee4732bacd01e6af6520c329711b9806cfc60e8b
+Build-Ids: 7950e5643b334d1261ba5a2ddcce439677c975ae ee4732bacd01e6af6520c329711b9806cfc60e8b

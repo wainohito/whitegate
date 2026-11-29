@@ -3,6 +3,7 @@
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QJsonDocument>
 
 static const char SERVICE[] = "org.whitegate.Daemon1";
@@ -14,6 +15,8 @@ Client::Client(QObject *parent) : QObject(parent) {
 	bus.connect(SERVICE, PATH, IFACE, "Changed", this, SLOT(onChanged(QString)));
 	bus.connect(SERVICE, PATH, IFACE, "Ask", this, SLOT(onAsk(QString)));
 	bus.connect(SERVICE, PATH, IFACE, "AskDone", this, SLOT(onAskDone(uint)));
+	auto *watch = new QDBusServiceWatcher(SERVICE, bus, QDBusServiceWatcher::WatchForRegistration, this);
+	connect(watch, &QDBusServiceWatcher::serviceRegistered, this, &Client::serviceStarted);
 }
 
 void Client::onChanged(const QString &what) {
@@ -111,4 +114,12 @@ QString Client::setAdblock(const QJsonObject &c) const {
 
 QString Client::updateAdblock() const {
 	return change("UpdateAdblock", {});
+}
+
+QString Client::setEnabled(bool on) const {
+	return change("SetEnabled", { on });
+}
+
+void Client::registerAgent() const {
+	change("RegisterAgent", {});
 }

@@ -1,4 +1,4 @@
-23e61494965adce4a4d3c7327a9cd2b3  usr/bin/whitegate
+2741597f93acb54c8d72a0ba04a45f26  usr/bin/whitegate
 f0d781a471ff5e75a5d36ff7de6cd874  usr/lib/systemd/system/whitegated.service
 39b12d3ffcc9b0b5deeb93fa08837255  usr/libexec/whitegate/whitegated
 ad8340b1301abab0138923061b735d1f  usr/share/applications/whitegate.desktop

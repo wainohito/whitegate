@@ -234,7 +234,7 @@ static int on_packet(struct nfq_q_handle *qh, struct nfgenmsg *msg, struct nfq_d
 	}
 	/* What the question is about, and which question it joins. */
 	char *ip = wg_addr_str(t.family, t.remote);
-	const char *kind = !out ? "inbound" : wg_rules_app(p->app_id, false) ? "host" : "app";
+	const char *kind = !out ? "inbound" : wg_rules_find_app(p) ? "host" : "app";
 	char *rule = out ? wg_place_rule(p, dns, ip) : g_strdup(ip);
 	char *key = strcmp(kind, "inbound") == 0 ? g_strdup_printf("in|%s|%s", p->app_id, ip)
 		: g_strdup_printf("%s|%s", kind, p->app_id);

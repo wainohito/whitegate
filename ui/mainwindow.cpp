@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDateTime>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -56,6 +57,7 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	auto *modeRow = new QHBoxLayout;
 	modeRow->addWidget(new QLabel(T("Mode:"), banner));
 	m_mode = new QComboBox(banner);
+	m_mode->addItem(T("Off"), "off");
 	m_mode->addItem(T("Log only"), "log");
 	m_mode->addItem(T("Protect (ask first)"), "normal");
 	m_mode->addItem(T("Strict"), "hard");
@@ -141,7 +143,17 @@ void MainWindow::refresh() {
 	const QString mode = status.value("mode").toString();
 	m_mode->setCurrentIndex(qMax(0, m_mode->findData(mode)));
 	m_start->setVisible(mode == "log");
-	if (mode == "log") {
+	const qint64 paused = (qint64)status.value("paused_until").toDouble();
+	if (mode == "off") {
+		m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxCritical).pixmap(20, 20));
+		m_bannerTitle->setText(T("WhiteGate is off: nothing is checked or recorded."));
+		m_bannerText->setText(T("Choose a mode to turn it on again."));
+	} else if (paused) {
+		m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(20, 20));
+		m_bannerTitle->setText(T("Paused until %1: nothing is stopped meanwhile.")
+			.arg(QDateTime::fromSecsSinceEpoch(paused).toString("HH:mm")));
+		m_bannerText->setText(T("Protection starts again by itself (or: sudo whitegatectl resume)."));
+	} else if (mode == "log") {
 		m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxInformation).pixmap(20, 20));
 		m_bannerTitle->setText(T("Log mode: recording only, nothing is blocked. Use the computer as usual for a while."));
 		m_bannerText->setText(T("Open the apps you use and check for software updates once. You can choose later what to allow."));
@@ -193,6 +205,21 @@ void MainWindow::modeChosen() {
 	const QString mode = m_mode->currentData().toString();
 	const QString was = m_client->status().value("mode").toString();
 	if (mode == was) {
+		return;
+	}
+	if (mode == "off") {
+		QMessageBox ask(QMessageBox::Warning, T("WhiteGate"), T("Turn WhiteGate off?"), QMessageBox::NoButton, this);
+		ask.setInformativeText(T("Every program can then connect anywhere, and nothing is recorded."));
+		QPushButton *yes = ask.addButton(T("Turn off"), QMessageBox::DestructiveRole);
+		ask.addButton(T("Cancel"), QMessageBox::RejectRole);
+		ask.exec();
+		if (ask.clickedButton() == static_cast<QAbstractButton *>(yes)) {
+			const QString error = m_client->setEnabled(false);
+			if (!error.isEmpty()) {
+				QMessageBox::warning(this, T("WhiteGate"), T("The setting couldn't be changed:") + "\n" + error);
+			}
+		}
+		refresh();
 		return;
 	}
 	if (was == "log") {

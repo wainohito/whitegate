@@ -1,6 +1,6 @@
 project('whitegate', ['c', 'cpp'],
   version: '0.1.0',
-  license: 'GPL-3.0-or-later',
+  license: 'MIT',
   default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=debugoptimized'])
 
 add_project_arguments('-DWG_VERSION="' + meson.project_version() + '"', language: ['c', 'cpp'])
@@ -17,6 +17,8 @@ psl = dependency('libpsl')
 soup = dependency('libsoup-3.0')
 
 libexecdir = get_option('prefix') / get_option('libexecdir') / 'whitegate'
+defaultsdir = get_option('prefix') / get_option('datadir') / 'whitegate' / 'defaults.d'
+add_project_arguments('-DWG_DEFAULTS_DIR="' + defaultsdir + '"', language: ['c', 'cpp'])
 
 wg_core = static_library('wgcore',
   'daemon/addr.c', 'daemon/dns.c', 'daemon/sockdiag.c', 'daemon/proc.c',
@@ -29,6 +31,12 @@ executable('whitegated', 'daemon/main.c',
   link_with: wg_core,
   dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog, nfqueue, psl, soup],
   install: true, install_dir: libexecdir)
+
+executable('whitegatectl', 'cli/whitegatectl.c',
+  dependencies: [glib, gio, json_glib],
+  install: true)
+
+install_data('data/defaults/10-debian.json', install_dir: defaultsdir)
 
 install_data('data/whitegated.service',
   install_dir: get_option('prefix') / 'lib' / 'systemd' / 'system')

@@ -105,6 +105,15 @@ JsonObject *wg_rules_service(const char *service, bool create);
 void wg_rules_set_host(const char *app, const char *host, const char *verdict);
 void wg_rules_set_peer(const char *service, const char *ip, gint64 expires);
 void wg_rules_forget(const char *app);
+JsonObject *wg_rules_find_app(const WgProc *p);
+const char *wg_rules_last_mode(void);
+void wg_rules_set_agents(guint n);
+guint wg_rules_agents(void);
+void wg_rules_pause(guint seconds);
+gint64 wg_rules_paused_until(void);
+void wg_rules_allow_for(const char *name, guint seconds);
+char *wg_rules_temporary_json(void);
+bool wg_rules_resting(void);
 WgVerdict wg_decide_out(const WgProc *p, const WgTuple *t, const char *host);
 WgVerdict wg_decide_in(const WgProc *service, const WgTuple *t);
 

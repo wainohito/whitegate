@@ -23,6 +23,15 @@
 Agent::Agent(Client *client) : m_client(client) {
 	connect(client, &Client::asked, this, [this](const QJsonObject &q) { ask(q); });
 	connect(client, &Client::askDone, this, [this](uint id) { done(id); });
+	/* While this runs, whitegated knows someone at this desktop can be
+	 * asked; told again whenever whitegated starts. */
+	client->registerAgent();
+	connect(client, &Client::serviceStarted, this, [this] {
+		m_client->registerAgent();
+		for (const auto &v : m_client->pending()) {
+			ask(v.toObject());
+		}
+	});
 	/* Questions asked before this session's agent started. */
 	for (const auto &v : client->pending()) {
 		ask(v.toObject());

@@ -1,0 +1,16 @@
+{
+  "_comment": "WhiteGate's rules for the Debian base system, used at the first start. Keys name a Debian package (package:NAME), a systemd unit or a program's path. Sharing, remote login and the like are not here on purpose: the person allows them.",
+  "apps": {
+    "package:apt": { "net": "internet", "ask": false },
+    "package:unattended-upgrades": { "net": "internet", "ask": false },
+    "package:packagekit": { "net": "internet", "ask": false },
+    "package:fwupd": { "net": "internet", "ask": false },
+    "package:systemd-timesyncd": { "net": "internet", "ask": false },
+    "package:chrony": { "net": "internet", "ask": false },
+    "package:ntpsec": { "net": "internet", "ask": false },
+    "package:avahi-daemon": { "net": "lan", "ask": false }
+  },
+  "services": {
+    "package:avahi-daemon": { "accept": "lan" }
+  }
+}

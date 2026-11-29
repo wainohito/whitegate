@@ -1,14 +1,29 @@
 /* What is allowed: the mode, and a rule per program (outgoing) and per
  * service (incoming), kept in rules.json in the state directory.
  *
- *   { "mode": "log" | "normal" | "hard",
+ *   { "mode": "off" | "log" | "normal" | "hard",
+ *     "last_mode": the mode to go back to when turned on again,
  *     "apps": { APP: { "net": "internet" | "lan" | "none",
  *                      "ask": false,          // each new place asked
  *                      "hosts": { HOST: "allow" | "deny" } } },
  *     "services": { SERVICE: { "accept": "any" | "lan" | "ask" | "none",
  *                              "peers": { IP: EXPIRES } } } }
  *
- * A peer's EXPIRES is a Unix time, 0 for always, -1 for refused. */
+ * A peer's EXPIRES is a Unix time, 0 for always, -1 for refused.
+ *
+ * APP and SERVICE are what records group by (a program's path, a systemd
+ * unit, "package:apt"); a rule may also name a Debian package
+ * ("package:firefox-esr"), which then covers every program in it.
+ *
+ * The first start (no rules.json) begins protecting at once, with the
+ * rules the system ships: every *.json in DEFAULTS_DIR (the base system's
+ * from WhiteGate, the desktop's own apps from the desktop's package), then
+ * /etc/whitegate/defaults.d, in name order, the same form as rules.json.
+ *
+ * Not kept: allowances for a while ("whitegatectl allow firefox 30m"), a
+ * pause, and whether anyone is at the desktop to be asked. In normal mode,
+ * with no desktop session (before login, a console only), nothing is
+ * stopped, only recorded: no one could answer a question. */
 #include "wg.h"
 
 #include <string.h>
@@ -16,6 +31,9 @@
 
 static char *path;
 static JsonObject *root;
+static GHashTable *temporary; /* name -> Unix time it ends */
+static gint64 paused_until;
+static guint agents;          /* desktop sessions able to ask */
 
 static JsonObject *member_object(JsonObject *o, const char *name) {
 	if (!json_object_has_member(o, name) ||
@@ -23,6 +41,50 @@ static JsonObject *member_object(JsonObject *o, const char *name) {
 		json_object_set_object_member(o, name, json_object_new());
 	}
 	return json_object_get_object_member(o, name);
+}
+
+/* Each file's rules over the ones before (a later file may change one). */
+static void load_defaults(const char *dir) {
+	GDir *d = g_dir_open(dir, 0, NULL);
+	if (!d) {
+		return;
+	}
+	GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+	const char *f;
+	while ((f = g_dir_read_name(d))) {
+		if (g_str_has_suffix(f, ".json")) {
+			g_ptr_array_add(names, g_strdup(f));
+		}
+	}
+	g_dir_close(d);
+	g_ptr_array_sort_values(names, (GCompareFunc)g_strcmp0);
+	for (guint i = 0; i < names->len; i++) {
+		char *file = g_build_filename(dir, names->pdata[i], NULL);
+		JsonParser *parser = json_parser_new();
+		GError *err = NULL;
+		if (json_parser_load_from_file(parser, file, &err) && JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))) {
+			JsonObject *o = json_node_get_object(json_parser_get_root(parser));
+			const char *kinds[] = { "apps", "services" };
+			for (int k = 0; k < 2; k++) {
+				if (!json_object_has_member(o, kinds[k])) {
+					continue;
+				}
+				JsonObject *from = json_object_get_object_member(o, kinds[k]);
+				JsonObject *to = member_object(root, kinds[k]);
+				GList *members = json_object_get_members(from);
+				for (GList *m = members; m; m = m->next) {
+					json_object_set_member(to, m->data, json_node_copy(json_object_get_member(from, m->data)));
+				}
+				g_list_free(members);
+			}
+		} else {
+			g_warning("default rules %s: %s", file, err ? err->message : "not an object");
+		}
+		g_clear_error(&err);
+		g_object_unref(parser);
+		g_free(file);
+	}
+	g_ptr_array_free(names, TRUE);
 }
 
 void wg_rules_init(const char *dir) {
@@ -35,8 +97,17 @@ void wg_rules_init(const char *dir) {
 		}
 	}
 	g_object_unref(parser);
+	temporary = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	if (!root) {
-		root = json_object_new(); /* the first start: log mode */
+		/* The first start: protecting, with the shipped rules. */
+		root = json_object_new();
+		json_object_set_string_member(root, "mode", "normal");
+		load_defaults(WG_DEFAULTS_DIR);
+		load_defaults("/etc/whitegate/defaults.d");
+		member_object(root, "apps");
+		member_object(root, "services");
+		wg_rules_save();
+		g_message("first start: protecting with the shipped rules");
 	}
 	if (!json_object_has_member(root, "mode")) {
 		json_object_set_string_member(root, "mode", "log");
@@ -67,7 +138,90 @@ const char *wg_rules_mode(void) {
 }
 
 void wg_rules_set_mode(const char *mode) {
+	const char *was = wg_rules_mode();
+	if (strcmp(mode, "off") == 0 && strcmp(was, "off") != 0) {
+		json_object_set_string_member(root, "last_mode", was);
+	}
 	json_object_set_string_member(root, "mode", mode);
+}
+
+/* Turned on again: the mode it had (protecting, if it never had one). */
+const char *wg_rules_last_mode(void) {
+	return json_object_get_string_member_with_default(root, "last_mode", "normal");
+}
+
+void wg_rules_set_agents(guint n) {
+	agents = n;
+}
+
+guint wg_rules_agents(void) {
+	return agents;
+}
+
+void wg_rules_pause(guint seconds) {
+	paused_until = seconds ? (gint64)time(NULL) + seconds : 0;
+}
+
+gint64 wg_rules_paused_until(void) {
+	return paused_until > (gint64)time(NULL) ? paused_until : 0;
+}
+
+/* "firefox", "/usr/bin/curl", "package:wget", "ssh.service": allowed
+ * (outgoing, or incoming for a service) for a while; 0 seconds ends it. */
+void wg_rules_allow_for(const char *name, guint seconds) {
+	if (seconds) {
+		g_hash_table_replace(temporary, g_strdup(name), GSIZE_TO_POINTER((gsize)time(NULL) + seconds));
+	} else {
+		g_hash_table_remove(temporary, name);
+	}
+}
+
+/* What is allowed for a while, as JSON: {name: ends}. */
+char *wg_rules_temporary_json(void) {
+	JsonBuilder *b = json_builder_new();
+	json_builder_begin_object(b);
+	GHashTableIter it;
+	gpointer k, v;
+	g_hash_table_iter_init(&it, temporary);
+	while (g_hash_table_iter_next(&it, &k, &v)) {
+		if (GPOINTER_TO_SIZE(v) > (gsize)time(NULL)) {
+			json_builder_set_member_name(b, k);
+			json_builder_add_int_value(b, (gint64)GPOINTER_TO_SIZE(v));
+		}
+	}
+	json_builder_end_object(b);
+	return wg_json_finish(b);
+}
+
+static bool temporarily(const WgProc *p) {
+	if (!p || g_hash_table_size(temporary) == 0) {
+		return false;
+	}
+	char *base = p->exe ? g_path_get_basename(p->exe) : NULL;
+	char *pkg = p->package ? g_strdup_printf("package:%s", p->package) : NULL;
+	const char *names[] = { p->app_id, p->exe, base, p->comm, p->unit, p->package, pkg, p->desktop };
+	bool hit = false;
+	for (guint i = 0; i < G_N_ELEMENTS(names) && !hit; i++) {
+		gpointer until = names[i] ? g_hash_table_lookup(temporary, names[i]) : NULL;
+		hit = until && GPOINTER_TO_SIZE(until) > (gsize)time(NULL);
+	}
+	g_free(base);
+	g_free(pkg);
+	return hit;
+}
+
+/* Not stopping anything now: off or log mode, paused, or (normal mode) no
+ * one at a desktop to ask. */
+static bool resting(void) {
+	const char *mode = wg_rules_mode();
+	if (strcmp(mode, "off") == 0 || strcmp(mode, "log") == 0 || wg_rules_paused_until()) {
+		return true;
+	}
+	return strcmp(mode, "normal") == 0 && agents == 0;
+}
+
+bool wg_rules_resting(void) {
+	return resting();
 }
 
 char *wg_rules_json(void) {
@@ -93,6 +247,25 @@ JsonObject *wg_rules_app(const char *app, bool create) {
 		json_object_set_object_member(apps, app, o);
 	}
 	return json_object_get_object_member(apps, app);
+}
+
+/* A program's rule: by what it is grouped by, else by its package. */
+static JsonObject *find(const char *kind, const WgProc *p) {
+	JsonObject *all = member_object(root, kind);
+	if (json_object_has_member(all, p->app_id)) {
+		return json_object_get_object_member(all, p->app_id);
+	}
+	if (p->package) {
+		char *k = g_strdup_printf("package:%s", p->package);
+		JsonObject *r = json_object_has_member(all, k) ? json_object_get_object_member(all, k) : NULL;
+		g_free(k);
+		return r;
+	}
+	return NULL;
+}
+
+JsonObject *wg_rules_find_app(const WgProc *p) {
+	return find("apps", p);
 }
 
 JsonObject *wg_rules_service(const char *service, bool create) {
@@ -134,10 +307,10 @@ static bool hard(void) {
 }
 
 WgVerdict wg_decide_out(const WgProc *p, const WgTuple *t, const char *host) {
-	if (strcmp(wg_rules_mode(), "log") == 0) {
+	if (resting() || temporarily(p)) {
 		return WG_ALLOW;
 	}
-	JsonObject *rule = wg_rules_app(p->app_id, false);
+	JsonObject *rule = find("apps", p);
 	if (!rule) {
 		/* A program never allowed: asked about, or refused in strict mode. */
 		return hard() ? WG_REJECT : WG_ASK;
@@ -179,10 +352,10 @@ WgVerdict wg_decide_out(const WgProc *p, const WgTuple *t, const char *host) {
 }
 
 WgVerdict wg_decide_in(const WgProc *service, const WgTuple *t) {
-	if (strcmp(wg_rules_mode(), "log") == 0 || !service) {
-		return WG_ALLOW; /* nothing listens: the system answers as usual */
+	if (resting() || !service || temporarily(service)) {
+		return WG_ALLOW; /* (nothing listening: the system answers as usual) */
 	}
-	JsonObject *rule = wg_rules_service(service->app_id, false);
+	JsonObject *rule = find("services", service);
 	if (!rule) {
 		/* A service that started waiting after protection began: refused,
 		 * until it is allowed in WhiteGate. */
