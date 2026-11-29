@@ -210,14 +210,12 @@ static bool temporarily(const WgProc *p) {
 	return hit;
 }
 
-/* Not stopping anything now: off or log mode, paused, or (normal mode) no
- * one at a desktop to ask. */
+/* Not stopping anything now: off or log mode, or paused. (Normal mode with
+ * no one at a desktop to ask, before login or on a console only, decides
+ * like strict mode: what the rules allow passes, the rest is stopped.) */
 static bool resting(void) {
 	const char *mode = wg_rules_mode();
-	if (strcmp(mode, "off") == 0 || strcmp(mode, "log") == 0 || wg_rules_paused_until()) {
-		return true;
-	}
-	return strcmp(mode, "normal") == 0 && agents == 0;
+	return strcmp(mode, "off") == 0 || strcmp(mode, "log") == 0 || wg_rules_paused_until();
 }
 
 bool wg_rules_resting(void) {
@@ -302,8 +300,9 @@ void wg_rules_forget(const char *app) {
 
 /* ---- deciding ----------------------------------------------------------- */
 
+/* Refuse instead of asking: strict mode, or no desktop session to ask on */
 static bool hard(void) {
-	return strcmp(wg_rules_mode(), "hard") == 0;
+	return strcmp(wg_rules_mode(), "hard") == 0 || agents == 0;
 }
 
 WgVerdict wg_decide_out(const WgProc *p, const WgTuple *t, const char *host) {
