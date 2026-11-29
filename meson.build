@@ -1,5 +1,5 @@
 project('whitegate', ['c', 'cpp'],
-  version: '0.1.0',
+  version: '0.1.1',
   license: 'MIT',
   default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=debugoptimized'])
 
@@ -38,8 +38,12 @@ executable('whitegatectl', 'cli/whitegatectl.c',
 
 install_data('data/defaults/10-debian.json', install_dir: defaultsdir)
 
-install_data('data/whitegated.service',
-  install_dir: get_option('prefix') / 'lib' / 'systemd' / 'system')
+# Where systemd looks for units (Debian 12: /lib/systemd/system; there
+# debhelper enables the service only from that directory).
+systemd_dep = dependency('systemd', required: false)
+unitdir = systemd_dep.found() ? systemd_dep.get_variable(pkgconfig: 'systemdsystemunitdir') \
+  : get_option('prefix') / 'lib' / 'systemd' / 'system'
+install_data('data/whitegated.service', install_dir: unitdir)
 install_data('data/org.whitegate.Daemon1.conf',
   install_dir: get_option('datadir') / 'dbus-1' / 'system.d')
 

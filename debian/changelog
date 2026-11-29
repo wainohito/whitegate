@@ -1,3 +1,12 @@
+whitegate (0.1.1) trixie; urgency=medium
+
+  * Debian 12 で、インストールしてもサービス（whitegated）が有効にならず、
+    再起動すると保護が止まっていたのを直す。サービスのファイルを systemd が
+    示す場所（Debian 12 では /lib/systemd/system）に置く。
+  * Debian 12（GLib 2.74）でもビルドできるようにする。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Sun, 29 Nov 2026 18:42:59 +0900
+
 whitegate (0.1.0) trixie; urgency=medium
 
   * 最初の版（マイルストーン 1）：記録モード。どのアプリ・OS のプログラムが
