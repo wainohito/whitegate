@@ -43,6 +43,12 @@ static JsonObject *member_object(JsonObject *o, const char *name) {
 	return json_object_get_object_member(o, name);
 }
 
+/* g_ptr_array_sort's compare gets pointers to the elements (GLib 2.74,
+ * Debian 12, has no g_ptr_array_sort_values). */
+static gint compare_names(gconstpointer a, gconstpointer b) {
+	return g_strcmp0(*(const char *const *)a, *(const char *const *)b);
+}
+
 /* Each file's rules over the ones before (a later file may change one). */
 static void load_defaults(const char *dir) {
 	GDir *d = g_dir_open(dir, 0, NULL);
@@ -57,7 +63,7 @@ static void load_defaults(const char *dir) {
 		}
 	}
 	g_dir_close(d);
-	g_ptr_array_sort_values(names, (GCompareFunc)g_strcmp0);
+	g_ptr_array_sort(names, compare_names);
 	for (guint i = 0; i < names->len; i++) {
 		char *file = g_build_filename(dir, names->pdata[i], NULL);
 		JsonParser *parser = json_parser_new();
