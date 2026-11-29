@@ -19,16 +19,38 @@
 
 #include "words.h"
 
+static QString packageVersion(const QString &package) {
+	QProcess p;
+	p.start("dpkg-query", { "-W", "-f", "${Version}", package });
+	if (!p.waitForFinished(2000) || p.exitCode() != 0) {
+		return QString();
+	}
+	return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+}
+
+/* The system the person sees: the desktop (ZacOS 9 JA, NextSpace-J), on
+ * the distribution /etc/os-release names. */
 static QString osName() {
+	QString base = QSysInfo::prettyProductName();
 	QFile f("/etc/os-release");
 	if (f.open(QIODevice::ReadOnly)) {
 		const QString s = QString::fromUtf8(f.readAll());
 		const QRegularExpressionMatch m = QRegularExpression("PRETTY_NAME=\"?([^\"\\n]*)").match(s);
 		if (m.hasMatch()) {
-			return m.captured(1);
+			base = m.captured(1);
 		}
 	}
-	return QSysInfo::prettyProductName();
+	QString desktop;
+	if (QFile::exists("/usr/bin/zacos9-menubar")) {
+		desktop = QString("ZacOS 9 JA %1").arg(packageVersion("zacos9")).trimmed();
+	} else if (QFile::exists("/usr/NextSpace")) {
+		desktop = "NextSpace-J";
+	}
+	if (desktop.isEmpty()) {
+		return base;
+	}
+	return japanese() ? QString("%1（%2 ベース）").arg(desktop, base)
+		: QString("%1 (based on %2)").arg(desktop, base);
 }
 
 QString AiDialog::question(const QJsonObject &r) {
