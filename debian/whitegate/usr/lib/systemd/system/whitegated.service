@@ -1,0 +1,23 @@
+[Unit]
+Description=WhiteGate personal firewall
+Documentation=https://github.com/wainohito/whitegate
+# Before the network is up, so the first connections are seen too.
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=dbus
+BusName=org.whitegate.Daemon1
+ExecStart=/usr/libexec/whitegate/whitegated
+# If it ever stops without tidying up, its rules go anyway.
+ExecStopPost=-/usr/sbin/nft delete table inet whitegate
+StateDirectory=whitegate
+StateDirectoryMode=0700
+Restart=on-failure
+ProtectHome=read-only
+ProtectSystem=full
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

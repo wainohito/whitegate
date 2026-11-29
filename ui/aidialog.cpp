@@ -4,6 +4,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QProcess>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QHBoxLayout>
@@ -36,7 +37,8 @@ QString AiDialog::question(const QJsonObject &r) {
 	const bool in = r.value("dir").toString() == "in";
 	QStringList l;
 	if (japanese()) {
-		l << "パソコンで次の通信が記録されました。何のための通信か、許可してよいものか、初心者にも分かるように教えてください。";
+		l << (r.contains("ask") ? "パソコンで次の通信を許可するか聞かれています。何のための通信か、許可してよいものか、初心者にも分かるように教えてください。"
+			: "パソコンで次の通信が記録されました。何のための通信か、許可してよいものか、初心者にも分かるように教えてください。");
 		l << "";
 		l << "■ プログラム：" + programName(r);
 		if (!r.value("exe").toString().isEmpty()) l << "  ・実行ファイル：" + r.value("exe").toString();
@@ -47,8 +49,12 @@ QString AiDialog::question(const QJsonObject &r) {
 		l << "■ 相手：" + (r.value("host").toString().isEmpty() ? QString("（ホスト名不明）") : r.value("host").toString());
 		l << "  ・IP アドレス：" + r.value("ip").toString() + "（" + placeOf(r) + "）";
 		l << QString("■ ポート：%1/%2").arg(port).arg(proto) + (portUse(port, proto).isEmpty() ? QString() : "（" + portUse(port, proto) + "）");
-		l << QString("■ 回数：%1 回（最初：%2、最後：%3）").arg((qint64)r.value("count").toDouble())
-			.arg(when((qint64)r.value("first").toDouble()), when((qint64)r.value("last").toDouble()));
+		if (r.contains("ask")) {
+			l << "■ 状況：このプログラムがいま通信を始めようとしていて、許可するかどうか確認されています。";
+		} else {
+			l << QString("■ 回数：%1 回（最初：%2、最後：%3）").arg((qint64)r.value("count").toDouble())
+				.arg(when((qint64)r.value("first").toDouble()), when((qint64)r.value("last").toDouble()));
+		}
 		l << "■ OS：" + osName();
 	} else {
 		l << "My computer recorded the connection below. Please explain, for a beginner, what it is for and whether it is safe to allow.";
@@ -61,7 +67,11 @@ QString AiDialog::question(const QJsonObject &r) {
 		l << "- Other end: " + (r.value("host").toString().isEmpty() ? QString("(no host name)") : r.value("host").toString());
 		l << "  - IP address: " + r.value("ip").toString() + " (" + placeOf(r) + ")";
 		l << QString("- Port: %1/%2").arg(port).arg(proto);
-		l << QString("- Seen %1 times").arg((qint64)r.value("count").toDouble());
+		if (r.contains("ask")) {
+			l << "- Situation: the program is trying to connect right now, and I am asked whether to allow it.";
+		} else {
+			l << QString("- Seen %1 times").arg((qint64)r.value("count").toDouble());
+		}
 		l << "- OS: " + osName();
 	}
 	return l.join('\n');
@@ -91,18 +101,22 @@ AiDialog::AiDialog(const QJsonObject &record, QWidget *parent) : QDialog(parent)
 	QPushButton *go = buttons->addButton(T("Open in browser"), QDialogButtonBox::AcceptRole);
 	buttons->addButton(T("Cancel"), QDialogButtonBox::RejectRole);
 	go->setDefault(true);
-	connect(buttons, &QDialogButtonBox::accepted, this, [this] { open(); });
+	connect(buttons, &QDialogButtonBox::accepted, this, [this] { openInBrowser(); });
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	layout->addWidget(buttons);
 }
 
-void AiDialog::open() {
+void AiDialog::openInBrowser() {
 	const QString text = m_text->toPlainText();
 	QApplication::clipboard()->setText(text);
 	QString url = m_service->currentData().toString();
 	if (url.endsWith("?q=")) {
 		url += QString::fromUtf8(QUrl::toPercentEncoding(text));
 	}
-	QDesktopServices::openUrl(QUrl(url));
+	/* The browser directly: through the desktop portal (QT_USE_PORTAL) a
+	 * page may silently not open. */
+	if (!QProcess::startDetached("xdg-open", { url })) {
+		QDesktopServices::openUrl(QUrl(url));
+	}
 	accept();
 }

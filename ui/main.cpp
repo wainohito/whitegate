@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QProcess>
 #include <QStandardPaths>
 #include <unistd.h>
 
@@ -77,6 +78,15 @@ int main(int argc, char **argv) {
 	QLocalServer::removeServer(key);
 	QLocalServer server;
 	server.listen(key);
+	/* The questions come through the agent: if it isn't running (not
+	 * started at login yet, or it stopped), start it. */
+	{
+		QLocalSocket agentSock;
+		agentSock.connectToServer(QString("whitegate-agent-%1").arg(getuid()));
+		if (!agentSock.waitForConnected(300)) {
+			QProcess::startDetached(QCoreApplication::applicationFilePath(), { "--agent" });
+		}
+	}
 	Client client;
 	MainWindow w(&client);
 	QObject::connect(&server, &QLocalServer::newConnection, &w, [&] {

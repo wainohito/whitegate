@@ -44,6 +44,7 @@ const char *wg_proto_name(uint8_t proto);
 void wg_dns_init(void);
 void wg_dns_feed(const uint8_t *msg, size_t len);
 const char *wg_dns_name(int family, const uint8_t *addr);
+void wg_dns_remember(int family, const char *ip, const char *name);
 size_t wg_dns_count(void);
 
 /* sockdiag.c */

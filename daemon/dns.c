@@ -2,6 +2,7 @@
  * name a program asked for (www.example.com), not the CNAME it led to. */
 #include "wg.h"
 
+#include <arpa/inet.h>
 #include <string.h>
 #include <sys/socket.h>
 
@@ -30,6 +31,25 @@ static void entry_free(gpointer p) {
 
 void wg_dns_init(void) {
 	names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, entry_free);
+}
+
+/* A name known from before (the saved record): used until a fresh DNS
+ * answer says otherwise. A program may still connect to an address it
+ * looked up before whitegated started, and the person should see a name. */
+void wg_dns_remember(int family, const char *ip, const char *name) {
+	uint8_t a[16];
+	if (!names || !ip || !name || !*name || inet_pton(family, ip, a) != 1) {
+		return;
+	}
+	char *k = key(family, a);
+	if (g_hash_table_contains(names, k)) {
+		g_free(k);
+		return;
+	}
+	Entry *e = g_new0(Entry, 1);
+	e->name = g_strdup(name);
+	e->expires = 0;
+	g_hash_table_replace(names, k, e);
 }
 
 size_t wg_dns_count(void) {

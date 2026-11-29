@@ -4,6 +4,8 @@
 #include <QDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHostInfo>
+#include <QPointer>
 #include <QJsonArray>
 #include <QLabel>
 #include <QMessageBox>
@@ -68,7 +70,8 @@ void Agent::ask(const QJsonObject &q) {
 	if (in) {
 		texts->addWidget(bold(T("Someone outside wants to connect to") + "\n" + programName(q), d));
 	} else {
-		texts->addWidget(bold(QString("%1 %2\n%3").arg(programName(q), T("wants to connect to"), peer), d));
+		texts->addWidget(bold(QString("%1 %2\n%3").arg(programName(q), T("wants to connect to"),
+			q.value("host").toString().isEmpty() ? T("a place whose name isn't known") : q.value("host").toString()), d));
 	}
 	auto *grid = new QGridLayout;
 	int row = 0;
@@ -84,8 +87,36 @@ void Agent::ask(const QJsonObject &q) {
 	};
 	const int port = q.value("port").toInt();
 	const QString use = portUse(port, q.value("proto").toString());
-	line(in ? T("From") : T("Place"), QString("%1 (%2)").arg(in ? peer : q.value("ip").toString(),
+	/* The place by its name (www.example.com); the number only beside it. */
+	const QString ip = q.value("ip").toString();
+	const QString host = q.value("host").toString();
+	line(in ? T("From") : T("Place"), QString("%1 (%2)").arg(host.isEmpty() ? T("Name not known") : host,
 		q.value("lan").toBool() ? T("Local network") : T("Internet")));
+	QLabel *nameLabel = nullptr;
+	if (host.isEmpty()) {
+		/* No name from DNS: ask for the address' own name (it often says
+		 * whose server it is). */
+		grid->addWidget(new QLabel(T("Server name"), d), row, 0);
+		nameLabel = new QLabel(T("Looking up…"), d);
+		nameLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		grid->addWidget(nameLabel, row++, 1);
+		QPointer<QLabel> guard(nameLabel);
+		QHostInfo::lookupHost(ip, d, [guard, ip](const QHostInfo &info) {
+			if (guard) {
+				const QString n = info.hostName();
+				guard->setText(n.isEmpty() || n == ip ? T("None") : n);
+			}
+		});
+	}
+	auto *ipLabel = new QLabel(T("IP address"), d);
+	auto *ipValue = new QLabel(ip, d);
+	ipValue->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	QPalette grey = ipValue->palette();
+	grey.setColor(QPalette::WindowText, grey.color(QPalette::Disabled, QPalette::WindowText));
+	ipLabel->setPalette(grey);
+	ipValue->setPalette(grey);
+	grid->addWidget(ipLabel, row, 0);
+	grid->addWidget(ipValue, row++, 1);
 	line(T("For"), use.isEmpty() ? QString("%1/%2").arg(port).arg(q.value("proto").toString())
 		: QString("%1 (%2/%3)").arg(use).arg(port).arg(q.value("proto").toString()));
 	line(T("Path"), q.value("exe").toString());
@@ -140,9 +171,14 @@ void Agent::ask(const QJsonObject &q) {
 		connect(hour, &QPushButton::clicked, d, [answer] { answer(true, "hour"); });
 	}
 	connect(allow, &QPushButton::clicked, d, [answer] { answer(true, "always"); });
-	connect(ai, &QPushButton::clicked, d, [d, q] {
-		AiDialog ad(q, d);
-		ad.exec();
+	/* A window of its own: the question may close (answered, or its time
+	 * up) while the person is still reading this. */
+	connect(ai, &QPushButton::clicked, d, [q] {
+		auto *ad = new AiDialog(q);
+		ad->setAttribute(Qt::WA_DeleteOnClose);
+		ad->show();
+		ad->raise();
+		ad->activateWindow();
 	});
 	/* Closed with the window's button: refused, this time. */
 	connect(d, &QDialog::rejected, d, [answer, this, id] {
@@ -162,7 +198,7 @@ void Agent::ask(const QJsonObject &q) {
 	timer->start(1000);
 	m_open.insert(id, d);
 	d->adjustSize();
-	d->resize(qMax(d->width(), 460), d->height());
+	d->resize(qMax(d->width(), 540), d->height());
 	/* Top right, stacked, like other notices. */
 	if (QScreen *s = QGuiApplication::primaryScreen()) {
 		const QRect g = s->availableGeometry();

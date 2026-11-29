@@ -79,6 +79,9 @@ void wg_store_init(const char *dir) {
 			r->last = num(o, "last", 0);
 			r->blocked = num(o, "blocked", 0);
 			r->last_blocked = num(o, "last_blocked", 0);
+			if (r->host && *r->ip) {
+				wg_dns_remember(strchr(r->ip, ':') ? AF_INET6 : AF_INET, r->ip, r->host);
+			}
 			g_hash_table_replace(recs, rec_key(r), r);
 		}
 	}

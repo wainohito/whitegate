@@ -14,7 +14,7 @@ public:
 	static QString question(const QJsonObject &record);
 
 private:
-	void open();
+	void openInBrowser();
 	QPlainTextEdit *m_text;
 	QComboBox *m_service;
 };

@@ -1,0 +1,3 @@
+whitegate-dbgsym_0.1.0_amd64.deb debug optional automatic=yes
+whitegate_0.1.0_amd64.buildinfo net optional
+whitegate_0.1.0_amd64.deb net optional
