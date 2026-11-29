@@ -8,6 +8,7 @@
 #include <QStandardPaths>
 #include <unistd.h>
 
+#include "agent.h"
 #include "client.h"
 #include "mainwindow.h"
 #include "words.h"
@@ -28,11 +29,28 @@ int main(int argc, char **argv) {
 	QCommandLineParser parser;
 	parser.addHelpOption();
 	parser.addVersionOption();
-	QCommandLineOption tab("show", "Open on a page: apps, system, now or listen.", "page", "apps");
+	QCommandLineOption tab("show", "Open on a page: apps, system, now, listen, blocked or rules.", "page", "apps");
 	parser.addOption(tab);
 	QCommandLineOption first("first-run", "At login: open once, the first time, to explain log mode.");
 	parser.addOption(first);
+	QCommandLineOption agent("agent", "At login: ask about connections WhiteGate doesn't know yet.");
+	parser.addOption(agent);
 	parser.process(app);
+	if (parser.isSet(agent)) {
+		/* One per person; it has no window of its own. */
+		QLocalSocket other;
+		other.connectToServer(QString("whitegate-agent-%1").arg(getuid()));
+		if (other.waitForConnected(300)) {
+			return 0;
+		}
+		QLocalServer::removeServer(QString("whitegate-agent-%1").arg(getuid()));
+		QLocalServer server;
+		server.listen(QString("whitegate-agent-%1").arg(getuid()));
+		app.setQuitOnLastWindowClosed(false);
+		Client client;
+		Agent a(&client);
+		return app.exec();
+	}
 	if (parser.isSet(first)) {
 		/* Shown at the first login after WhiteGate is installed, once per
 		 * person: it says what log mode is and what to do. */

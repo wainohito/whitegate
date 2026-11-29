@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -14,7 +15,9 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "blockedpage.h"
 #include "client.h"
+#include "rulespage.h"
 #include "listenpage.h"
 #include "logpage.h"
 #include "nowpage.h"
@@ -32,10 +35,10 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	banner->setFrameShape(QFrame::StyledPanel);
 	auto *bl = new QHBoxLayout(banner);
 	bl->setContentsMargins(8, 4, 8, 4);
-	auto *icon = new QLabel(banner);
-	icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxInformation).pixmap(20, 20));
-	icon->setAlignment(Qt::AlignTop);
-	bl->addWidget(icon);
+	m_icon = new QLabel(banner);
+	m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxInformation).pixmap(20, 20));
+	m_icon->setAlignment(Qt::AlignTop);
+	bl->addWidget(m_icon);
 	auto *texts = new QVBoxLayout;
 	m_bannerTitle = new QLabel(banner);
 	QFont bold = m_bannerTitle->font();
@@ -47,7 +50,24 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	texts->addWidget(m_bannerTitle);
 	texts->addWidget(m_bannerText);
 	bl->addLayout(texts, 1);
+	/* The mode, and the one step to take from log mode. */
+	auto *modes = new QVBoxLayout;
+	auto *modeRow = new QHBoxLayout;
+	modeRow->addWidget(new QLabel(T("Mode:"), banner));
+	m_mode = new QComboBox(banner);
+	m_mode->addItem(T("Log only"), "log");
+	m_mode->addItem(T("Protect (ask first)"), "normal");
+	m_mode->addItem(T("Strict"), "hard");
+	modeRow->addWidget(m_mode);
+	modes->addLayout(modeRow);
+	m_start = new QPushButton(T("Start protecting…"), banner);
+	m_start->setDefault(true);
+	modes->addWidget(m_start);
+	modes->addStretch();
+	bl->addLayout(modes);
 	layout->addWidget(banner);
+	connect(m_mode, qOverload<int>(&QComboBox::activated), this, [this] { modeChosen(); });
+	connect(m_start, &QPushButton::clicked, this, [this] { startProtecting(); });
 
 	m_stack = new QStackedWidget(central);
 	m_tabs = new QTabWidget(m_stack);
@@ -55,10 +75,14 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	m_system = new LogPage("system", m_client, m_tabs);
 	m_now = new NowPage(m_tabs);
 	m_listen = new ListenPage(m_client, m_tabs);
+	m_blocked = new BlockedPage(m_client, m_tabs);
+	m_rules = new RulesPage(m_client, m_tabs);
 	m_tabs->addTab(m_apps, T("Apps"));
 	m_tabs->addTab(m_system, T("System"));
 	m_tabs->addTab(m_now, T("Now"));
 	m_tabs->addTab(m_listen, T("Open to others"));
+	m_tabs->addTab(m_blocked, T("Blocked connections"));
+	m_tabs->addTab(m_rules, T("Rules"));
 	m_stack->addWidget(m_tabs);
 	layout->addWidget(m_stack, 1);
 	setCentralWidget(central);
@@ -98,6 +122,8 @@ void MainWindow::showTab(const QString &name) {
 	if (name == "system") m_tabs->setCurrentWidget(m_system);
 	else if (name == "now") m_tabs->setCurrentWidget(m_now);
 	else if (name == "listen") m_tabs->setCurrentWidget(m_listen);
+	else if (name == "blocked") m_tabs->setCurrentWidget(m_blocked);
+	else if (name == "rules") m_tabs->setCurrentWidget(m_rules);
 	else m_tabs->setCurrentWidget(m_apps);
 }
 
@@ -108,14 +134,28 @@ void MainWindow::refresh() {
 		m_bannerText->setText(T("Start it with: sudo systemctl start whitegated"));
 		return;
 	}
-	if (status.value("mode").toString() == "log") {
+	const QString mode = status.value("mode").toString();
+	m_mode->setCurrentIndex(qMax(0, m_mode->findData(mode)));
+	m_start->setVisible(mode == "log");
+	if (mode == "log") {
+		m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxInformation).pixmap(20, 20));
 		m_bannerTitle->setText(T("Log mode: recording only, nothing is blocked. Use the computer as usual for a while."));
 		m_bannerText->setText(T("Open the apps you use and check for software updates once. You can choose later what to allow."));
+	} else if (mode == "hard") {
+		m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(20, 20));
+		m_bannerTitle->setText(T("Strict: only what is allowed can connect. Nothing is asked."));
+		m_bannerText->setText(T("Allow a new app here before using it."));
+	} else {
+		m_icon->setPixmap(style()->standardIcon(QStyle::SP_DialogApplyButton).pixmap(20, 20));
+		m_bannerTitle->setText(T("Protecting: anything not allowed is asked about before it connects."));
+		m_bannerText->setText(T("Change what is allowed in Apps, System and Open to Others."));
 	}
 	const QJsonArray log = m_client->log();
 	const QJsonObject rules = m_client->rules();
 	m_apps->setRecords(log, rules);
 	m_system->setRecords(log, rules);
+	m_blocked->setRecords(log);
+	m_rules->setRules(rules, log);
 	if (m_tabs->currentWidget() == m_listen) {
 		m_listen->setListeners(m_client->listeners(), m_client->rules());
 	}
@@ -138,6 +178,57 @@ void MainWindow::clearLog() {
 	const QString error = m_client->clearLog();
 	if (!error.isEmpty()) {
 		QMessageBox::warning(this, T("WhiteGate"), T("The record couldn't be cleared:") + "\n" + error);
+	}
+	refresh();
+}
+
+/* From log mode the rules are made from the record first; between the
+ * protecting modes, or back to log mode, it just changes. */
+void MainWindow::modeChosen() {
+	const QString mode = m_mode->currentData().toString();
+	const QString was = m_client->status().value("mode").toString();
+	if (mode == was) {
+		return;
+	}
+	if (was == "log") {
+		startProtecting();
+		return;
+	}
+	if (mode == "log") {
+		QMessageBox ask(QMessageBox::Question, T("WhiteGate"), T("Stop protecting and only record again?"),
+			QMessageBox::NoButton, this);
+		ask.setInformativeText(T("Nothing will be blocked until protection is started again."));
+		QPushButton *yes = ask.addButton(T("Record only"), QMessageBox::AcceptRole);
+		ask.addButton(T("Cancel"), QMessageBox::RejectRole);
+		ask.exec();
+		if (ask.clickedButton() != static_cast<QAbstractButton *>(yes)) {
+			refresh();
+			return;
+		}
+	}
+	const QString error = m_client->setMode(mode);
+	if (!error.isEmpty()) {
+		QMessageBox::warning(this, T("WhiteGate"), T("The setting couldn't be changed:") + "\n" + error);
+	}
+	refresh();
+}
+
+void MainWindow::startProtecting() {
+	QString mode = m_mode->currentData().toString();
+	if (mode == "log") {
+		mode = "normal";
+	}
+	QMessageBox ask(QMessageBox::Question, T("WhiteGate"), T("Start protecting with what was recorded?"),
+		QMessageBox::NoButton, this);
+	ask.setInformativeText(T("The apps and system programs in the record are allowed as they were used. A new app that tries to connect is asked about first. Services others could reach stay as they were used; the rest ask first, and new ones are refused."));
+	QPushButton *yes = ask.addButton(T("Start"), QMessageBox::AcceptRole);
+	ask.addButton(T("Cancel"), QMessageBox::RejectRole);
+	ask.exec();
+	if (ask.clickedButton() == static_cast<QAbstractButton *>(yes)) {
+		const QString error = m_client->startProtection(mode);
+		if (!error.isEmpty()) {
+			QMessageBox::warning(this, T("WhiteGate"), T("The setting couldn't be changed:") + "\n" + error);
+		}
 	}
 	refresh();
 }

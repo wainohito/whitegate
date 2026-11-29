@@ -34,7 +34,7 @@ static QString ruleWord(const QJsonObject &rules, const QString &app) {
 }
 
 LogPage::LogPage(const QString &kind, Client *client, QWidget *parent)
-		: QWidget(parent), m_kind(kind), m_client(client) {
+		: QWidget(parent), m_client(client), m_kind(kind) {
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(6, 6, 6, 6);
 	m_empty = new QLabel(T("No records yet. Use the computer for a while and they appear here."), this);
@@ -84,7 +84,7 @@ LogPage::LogPage(const QString &kind, Client *client, QWidget *parent)
 	/* Every column can be dragged wider or narrower; the widths are kept. */
 	m_places->header()->setSectionResizeMode(QHeaderView::Interactive);
 	m_places->header()->setStretchLastSection(true);
-	const QList<int> widths = { 230, 100, 140, 44, 44 };
+	const QList<int> widths = { 210, 96, 136, 40, 40 };
 	for (int c = 0; c < widths.size(); c++) {
 		m_places->setColumnWidth(c, widths[c]);
 	}
@@ -291,8 +291,7 @@ void LogPage::showDetails(QTreeWidgetItem *item) {
 	const int i = item->data(0, Qt::UserRole).toInt();
 	const int g = item->data(1, Qt::UserRole).toInt();
 	if (i < 0) {
-		item->setExpanded(!item->isExpanded()); /* a moment: open or close it */
-		return;
+		return; /* a moment: the list opens and closes it itself */
 	}
 	if (i >= m_rows.size()) {
 		return;

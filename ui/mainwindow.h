@@ -2,7 +2,11 @@
 
 #include <QMainWindow>
 
+class BlockedPage;
 class Client;
+class QComboBox;
+class QPushButton;
+class RulesPage;
 class ListenPage;
 class LogPage;
 class NowPage;
@@ -20,6 +24,13 @@ private:
 	void refresh();
 	void refreshNow();
 	void clearLog();
+	void modeChosen();
+	void startProtecting();
+	QComboBox *m_mode;
+	QPushButton *m_start;
+	QLabel *m_icon;
+	BlockedPage *m_blocked;
+	RulesPage *m_rules;
 	Client *m_client;
 	QStackedWidget *m_stack;
 	QLabel *m_bannerTitle;
