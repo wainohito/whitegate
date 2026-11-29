@@ -4,7 +4,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -13,7 +12,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSplitter>
+#include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -42,7 +41,7 @@ AdblockPage::AdblockPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	bold.setBold(true);
 	m_on->setFont(bold);
 	layout->addWidget(m_on);
-	auto *intro = new QLabel(T("Uses public filter lists. Sites on the chosen lists are refused without asking, from every app. Pages load faster and fewer questions are asked; once in a while a page may not work, then let that site through below."), this);
+	auto *intro = new QLabel(T("Uses public filter lists. Sites on the chosen lists are refused without asking, from every app. Pages load faster and fewer questions are asked; once in a while a page may not work, then let that site through in Sites blocked."), this);
 	intro->setWordWrap(true);
 	layout->addWidget(intro);
 	m_note = new QLabel(this);
@@ -53,10 +52,12 @@ AdblockPage::AdblockPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	m_summary->setFont(bold);
 	layout->addWidget(m_summary);
 
-	auto *split = new QSplitter(Qt::Vertical, this);
-	auto *listBox = new QGroupBox(T("Filter lists"), split);
+	/* The lists and what they blocked, one at a time: the window stays small. */
+	auto *tabs = new QTabWidget(this);
+	auto *listBox = new QWidget(tabs);
 	auto *ll = new QVBoxLayout(listBox);
-	ll->setSpacing(8);
+	ll->setContentsMargins(6, 6, 6, 6);
+	ll->setSpacing(6);
 	m_lists = new QTreeWidget(listBox);
 	m_lists->setHeaderLabels({ T("List"), T("Contents"), T("Sites"), T("Updated"), T("Blocked") });
 	m_lists->setRootIsDecorated(false);
@@ -67,8 +68,6 @@ AdblockPage::AdblockPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	m_lists->setColumnWidth(2, 70);
 	m_lists->setColumnWidth(3, 110);
 	m_lists->setColumnWidth(4, 60);
-	/* Every offered list in sight without scrolling. */
-	m_lists->setMinimumHeight(m_lists->fontMetrics().height() * 8);
 	ll->addWidget(m_lists);
 	auto *lrow = new QHBoxLayout;
 	auto *add = new QPushButton(T("Add a list…"), listBox);
@@ -81,9 +80,10 @@ AdblockPage::AdblockPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	lrow->addWidget(m_update);
 	ll->addLayout(lrow);
 
-	auto *siteBox = new QGroupBox(T("Sites blocked"), split);
+	auto *siteBox = new QWidget(tabs);
 	auto *sl = new QVBoxLayout(siteBox);
-	sl->setSpacing(8);
+	sl->setContentsMargins(6, 6, 6, 6);
+	sl->setSpacing(6);
 	m_sites = new QTreeWidget(siteBox);
 	m_sites->setHeaderLabels({ T("Site"), T("Times"), T("Last"), T("Apps") });
 	m_sites->setRootIsDecorated(false);
@@ -92,7 +92,6 @@ AdblockPage::AdblockPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	m_sites->setColumnWidth(0, 260);
 	m_sites->setColumnWidth(1, 60);
 	m_sites->setColumnWidth(2, 110);
-	m_sites->setMinimumHeight(m_sites->fontMetrics().height() * 8);
 	sl->addWidget(m_sites);
 	auto *srow = new QHBoxLayout;
 	auto *reset = new QPushButton(T("Reset the numbers"), siteBox);
@@ -102,9 +101,9 @@ AdblockPage::AdblockPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	srow->addStretch();
 	srow->addWidget(m_allow);
 	sl->addLayout(srow);
-	split->setStretchFactor(0, 2);
-	split->setStretchFactor(1, 3);
-	layout->addWidget(split, 1);
+	tabs->addTab(listBox, T("Filter lists"));
+	tabs->addTab(siteBox, T("Sites blocked"));
+	layout->addWidget(tabs, 1);
 
 	connect(m_on, &QCheckBox::clicked, this, [this](bool on) { change({ { "enabled", on } }); });
 	connect(m_lists, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *i, int col) {

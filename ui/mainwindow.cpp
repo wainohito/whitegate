@@ -117,7 +117,7 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 			m_listen->setListeners(m_client->listeners(), m_client->rules());
 		}
 	});
-	resize(920, 680);
+	resize(880, 540);
 	refresh();
 }
 
