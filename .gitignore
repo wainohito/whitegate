@@ -1,1 +1,10 @@
 build/
+# dpkg-buildpackage の生成物
+debian/.debhelper/
+debian/whitegate/
+debian/files
+debian/debhelper-build-stamp
+debian/*.debhelper.log
+debian/*.substvars
+debian/*.debhelper
+obj-*/
