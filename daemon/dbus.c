@@ -166,6 +166,46 @@ static char *sockets_json(bool listeners) {
 }
 
 /* Clearing the log: root, or a member of sudo (an administrator). */
+/* The programs that may change WhiteGate for an administrator without a
+ * password: its own window and question agent, and the desktop's
+ * Security panel. Another program running as the same person (a script,
+ * something downloaded) can't, so it can't turn WhiteGate off or allow
+ * itself; it can't press the real window's buttons either (Wayland).
+ * More (another desktop's panel) in /etc/whitegate/trusted-programs, one
+ * path a line. Over SSH: sudo whitegatectl (root may always). */
+static bool trusted_program(guint32 pid) {
+	char link[64];
+	g_snprintf(link, sizeof(link), "/proc/%u/exe", pid);
+	char *exe = g_file_read_link(link, NULL);
+	if (!exe) {
+		return false;
+	}
+	/* Still running after its package was upgraded. */
+	if (g_str_has_suffix(exe, " (deleted)")) {
+		exe[strlen(exe) - strlen(" (deleted)")] = 0;
+	}
+	static const char *const builtin[] = { "/usr/bin/whitegate", "/usr/bin/zacos9-controlpanel" };
+	bool ok = false;
+	for (guint i = 0; i < G_N_ELEMENTS(builtin) && !ok; i++) {
+		ok = strcmp(exe, builtin[i]) == 0;
+	}
+	char *more = NULL;
+	if (!ok && g_file_get_contents("/etc/whitegate/trusted-programs", &more, NULL, NULL)) {
+		char **lines = g_strsplit(more, "\n", -1);
+		for (char **l = lines; *l && !ok; l++) {
+			g_strstrip(*l);
+			ok = **l == '/' && strcmp(exe, *l) == 0;
+		}
+		g_strfreev(lines);
+		g_free(more);
+	}
+	if (!ok) {
+		g_message("refused a change from %s (pid %u): not WhiteGate's own window", exe, pid);
+	}
+	g_free(exe);
+	return ok;
+}
+
 static bool may_change(const char *sender) {
 	GVariant *r = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
 		"org.freedesktop.DBus", "GetConnectionUnixUser", g_variant_new("(s)", sender),
@@ -178,6 +218,18 @@ static bool may_change(const char *sender) {
 	g_variant_unref(r);
 	if (uid == 0) {
 		return true;
+	}
+	GVariant *p = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+		"org.freedesktop.DBus", "GetConnectionUnixProcessID", g_variant_new("(s)", sender),
+		G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+	if (!p) {
+		return false;
+	}
+	guint32 pid = 0;
+	g_variant_get(p, "(u)", &pid);
+	g_variant_unref(p);
+	if (!trusted_program(pid)) {
+		return false;
 	}
 	struct passwd *pw = getpwuid(uid);
 	struct group *gr = getgrnam("sudo");
@@ -335,7 +387,7 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 	for (int i = 0; changes[i]; i++) {
 		if (strcmp(method, changes[i]) == 0 && !may_change(sender)) {
 			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.NotAllowed",
-				"Only an administrator can change WhiteGate.");
+				"Only an administrator, in WhiteGate's own window or with sudo, can change WhiteGate.");
 			return;
 		}
 	}

@@ -2,7 +2,7 @@ Package: whitegate
 Version: 0.1.0
 Architecture: amd64
 Maintainer: wainohito <340108597+wainohito@users.noreply.github.com>
-Installed-Size: 586
+Installed-Size: 616
 Depends: libc6 (>= 2.34), libgcc-s1 (>= 3.0), libglib2.0-0t64 (>= 2.76.0), libjson-glib-1.0-0 (>= 1.5.2), libmnl0 (>= 1.0.3-4~), libnetfilter-log1 (>= 0.0.13), libnetfilter-queue1 (>= 1.0.2), libpsl5t64 (>= 0.16.0), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.1.2), libqt6gui6 (>= 6.1.2), libqt6network6 (>= 6.1.2), libqt6widgets6 (>= 6.3.0), libsoup-3.0-0 (>= 3.0.3), libstdc++6 (>= 14), nftables, dbus, glib-networking, ca-certificates
 Section: net
 Priority: optional
