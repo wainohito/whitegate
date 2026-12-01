@@ -1,3 +1,12 @@
+whitegate (0.1.3) trixie; urgency=medium
+
+  * 保護中に whitegated が落ちても、外から入ってくる新しい接続を通さない
+    （フェイルクローズ）。出ていく通信はこれまでどおり通す。nftables の表は
+    正常に止めたときだけ消し、落ちたときは再起動まで残す。
+    （NEXTSPACE-J のセキュリティ監査 H-2）
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Wed, 02 Dec 2026 00:04:05 +0900
+
 whitegate (0.1.2) trixie; urgency=medium
 
   * ウインドウに「ヘルプ ▸ WhiteGate のヘルプ」を追加。ZacOS 9 JA では

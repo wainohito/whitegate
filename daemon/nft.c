@@ -4,9 +4,14 @@
  * (NFLOG); nothing is stopped.
  *
  * Protecting (normal and strict): the first packet of each new connection
- * waits in a queue for whitegated (queue.c). "bypass": if whitegated isn't
- * there to answer, packets pass, so a stopped or crashed service never cuts
- * the computer off. Always let through, whatever the rules: this computer
+ * waits in a queue for whitegated (queue.c). If whitegated isn't there to
+ * answer (it crashed and the table stayed: whitegated.service removes it
+ * only when stopped cleanly):
+ *   - going out, packets pass ("bypass"), so a crashed service never cuts
+ *     the computer off (the network and apt keep working);
+ *   - coming in, new connections are dropped: the services listening here
+ *     are never opened to the network by a crash (fail closed).
+ * Always let through, whatever the rules: this computer
  * talking to itself, name lookups (DNS) and getting a network address
  * (DHCP), so the network keeps working; ICMP is never queued (ping, and
  * IPv6's neighbour discovery). A packet refused by whitegated comes round
@@ -54,7 +59,7 @@
 	"    meta mark 0x5747aa02 meta l4proto tcp reject with tcp reset\n" \
 	"    meta mark 0x5747aa02 reject with icmpx admin-prohibited\n" \
 	"    udp dport { 68, 546 } accept\n" \
-	"    ct state new meta l4proto { tcp, udp } queue num 2212 bypass\n" \
+	"    ct state new meta l4proto { tcp, udp } queue num 2212\n" \
 	"  }\n" \
 	"}\n"
 

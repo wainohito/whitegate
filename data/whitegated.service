@@ -9,8 +9,10 @@ Wants=network-pre.target
 Type=dbus
 BusName=org.whitegate.Daemon1
 ExecStart=/usr/libexec/whitegate/whitegated
-# If it ever stops without tidying up, its rules go anyway.
-ExecStopPost=-/usr/sbin/nft delete table inet whitegate
+# Stopped cleanly (systemctl stop, uninstalling), its rules go.  After a
+# crash they stay until it is back (Restart=on-failure): new connections
+# coming in are dropped meanwhile, going out they pass (daemon/nft.c).
+ExecStopPost=-/bin/sh -c '[ "$$SERVICE_RESULT" = success ] && exec /usr/sbin/nft delete table inet whitegate; exit 0'
 StateDirectory=whitegate
 StateDirectoryMode=0700
 Restart=on-failure
