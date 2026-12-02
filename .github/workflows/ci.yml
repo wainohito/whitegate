@@ -1,0 +1,131 @@
+name: Build and test
+
+# Builds the .deb in a clean container for each supported system, checks
+# that the code compiles without warnings and that the tests pass, and on a
+# version tag (v0.1.4 ...) attaches the packages to that tag's release.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: ${{ matrix.system }} ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Debian 13
+            arch: amd64
+            image: debian:13-slim
+            platform: linux/amd64
+          # Debian 12 i386: the oldest system WhiteGate builds for (GLib 2.74,
+          # units in /lib/systemd/system).
+          - system: Debian 12
+            arch: i386
+            image: i386/debian:12-slim
+            platform: linux/386
+    steps:
+      # Checked out on the runner, then built with `docker run`: the
+      # actions' Node can't run inside a 32-bit container.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build, check warnings and test
+        run: |
+          docker run --rm --platform "${{ matrix.platform }}" \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/out:/out" \
+            -e DEBIAN_FRONTEND=noninteractive \
+            "${{ matrix.image }}" sh -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential debhelper devscripts fakeroot ca-certificates
+              mkdir -p /build/whitegate
+              cp -a /src/. /build/whitegate/
+              cd /build/whitegate
+              apt-get build-dep -y --no-install-recommends ./
+
+              # Every warning fails, with the flags the package is built with.
+              eval "$(dpkg-buildflags --export=sh)"
+              meson setup /build/check -Dwerror=true -Dui=true
+              meson compile -C /build/check
+              LANG=C.UTF-8 meson test -C /build/check --print-errorlogs
+
+              useradd --create-home builder
+              chown -R builder:builder /build
+              runuser -u builder -- dpkg-buildpackage -b -us -uc -j"$(nproc)"
+              cp /build/whitegate_*.deb /out/
+              dpkg-deb --info /out/whitegate_*.deb | sed -n "/Package:/,/Depends:/p"
+            '
+
+      - name: List the package
+        run: ls -l "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: whitegate-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/whitegate_*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tag, meson.build and debian/changelog must name the same version,
+      # or the packages would carry a different number from the release.
+      - name: Check the version
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          meson=$(sed -n "s/^ *version: '\([^']*\)'.*/\1/p" meson.build | head -1)
+          changelog=$(sed -n '1s/^whitegate (\([^)]*\)).*/\1/p' debian/changelog)
+          echo "tag=$tag meson=$meson changelog=$changelog"
+          if [ "$tag" != "$meson" ] || [ "$tag" != "$changelog" ]; then
+            echo "::error::The tag, meson.build and debian/changelog name different versions"
+            exit 1
+          fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: whitegate-*
+          merge-multiple: true
+          path: packages
+
+      - name: Checksums
+        run: |
+          cd packages
+          sha256sum whitegate_*.deb > SHA256SUMS
+          cat SHA256SUMS
+
+      # Adds the packages to the tag's release, making the release if there
+      # isn't one yet. Its text is left as it is: write it by hand as before.
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: WhiteGate ${{ steps.version.outputs.version }}
+          files: |
+            packages/whitegate_*.deb
+            packages/SHA256SUMS
