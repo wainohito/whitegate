@@ -1,5 +1,5 @@
 project('whitegate', ['c', 'cpp'],
-  version: '0.1.3',
+  version: '0.1.4',
   license: 'MIT',
   default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=debugoptimized'])
 
