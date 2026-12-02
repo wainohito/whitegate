@@ -6,6 +6,7 @@
     "package:packagekit": { "net": "internet", "ask": false },
     "package:fwupd": { "net": "internet", "ask": false },
     "package:systemd-timesyncd": { "net": "internet", "ask": false },
+    "package:network-manager": { "net": "internet", "ask": false },
     "package:chrony": { "net": "internet", "ask": false },
     "package:ntpsec": { "net": "internet", "ask": false },
     "package:avahi-daemon": { "net": "lan", "ask": false }

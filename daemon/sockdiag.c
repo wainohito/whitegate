@@ -119,6 +119,26 @@ static bool listener_of(const WgTuple *t, uint32_t *inode, uid_t *uid) {
 	return false;
 }
 
+/* The socket of a connection, looked for among all of them: one bound to
+ * a device (SO_BINDTODEVICE; NetworkManager's connectivity check, for
+ * one) isn't found by the exact request, which would need its interface. */
+static bool dumped(const WgTuple *t, uint32_t *inode, uid_t *uid) {
+	const size_t n = t->family == AF_INET ? 4 : 16;
+	GArray *socks = wg_sock_dump(t->family, t->proto, ~0u);
+	bool hit = false;
+	for (guint i = 0; i < socks->len && !hit; i++) {
+		const WgSock *s = &g_array_index(socks, WgSock, i);
+		if (s->inode && s->t.lport == t->lport && s->t.rport == t->rport &&
+				memcmp(s->t.local, t->local, n) == 0 && memcmp(s->t.remote, t->remote, n) == 0) {
+			*inode = s->inode;
+			*uid = s->uid;
+			hit = true;
+		}
+	}
+	g_array_free(socks, TRUE);
+	return hit;
+}
+
 bool wg_sock_lookup(const WgTuple *t, uint32_t *inode, uid_t *uid) {
 	if (!nl) {
 		return false;
@@ -130,6 +150,9 @@ bool wg_sock_lookup(const WgTuple *t, uint32_t *inode, uid_t *uid) {
 			(request(&c, t->family, t->proto, ~0u, t->remote, t->rport, t->local, t->lport, false) && c.inode)) {
 		*inode = c.inode;
 		*uid = c.uid;
+		return true;
+	}
+	if (dumped(t, inode, uid)) {
 		return true;
 	}
 	/* Found, but a request socket (SYN_RECV) without an inode: its

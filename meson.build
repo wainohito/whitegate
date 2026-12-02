@@ -49,6 +49,8 @@ install_data('data/org.whitegate.Daemon1.conf',
 
 test('dns', executable('test-dns', 'tests/test_dns.c', 'daemon/dns.c', 'daemon/addr.c',
   dependencies: [glib, json_glib], build_by_default: false))
+test('sockdiag', executable('test-sockdiag', 'tests/test_sockdiag.c', 'daemon/sockdiag.c',
+  dependencies: [glib, json_glib, mnl], build_by_default: false))
 test('addr', executable('test-addr', 'tests/test_addr.c', 'daemon/addr.c',
   dependencies: [glib, json_glib], build_by_default: false))
 
