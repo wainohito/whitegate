@@ -13,7 +13,7 @@
 [リリース](https://github.com/wainohito/whitegate/releases) から `whitegate_*_amd64.deb` を取得して：
 
 ```sh
-sudo apt install ./whitegate_0.1.1_amd64.deb
+sudo apt install ./whitegate_0.1.3_amd64.deb
 ```
 
 インストールするとすぐに**保護モード**で動き始める。apt・DNS・DHCP など OS の基本的な通信は
