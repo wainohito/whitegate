@@ -18,5 +18,11 @@ QIcon programIcon(const QJsonObject &o);
 QString placeOf(const QJsonObject &o);
 /* The other end: its host name, else its address. */
 QString peerName(const QJsonObject &o);
+/* The rule a program or service goes by, found as whitegated finds it:
+ * its own (by the record's app), else its package's ("package:apt", as the
+ * rules shipped with the system name them). section: "apps" or "services";
+ * found says whether there is one. */
+QJsonObject ruleFor(const QJsonObject &rules, const QString &section, const QString &app,
+	const QString &package, bool *found = nullptr);
 /* "Today 14:03", "Yesterday 09:12", "11/27 08:00". */
 QString when(qint64 secs);

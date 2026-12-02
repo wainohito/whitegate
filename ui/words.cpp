@@ -382,3 +382,16 @@ QString when(qint64 secs) {
 	}
 	return t.toString("MM/dd ") + hm;
 }
+
+QJsonObject ruleFor(const QJsonObject &rules, const QString &section, const QString &app,
+		const QString &package, bool *found) {
+	const QJsonObject all = rules.value(section).toObject();
+	QString key = app;
+	if (!all.contains(key) && !package.isEmpty()) {
+		key = "package:" + package;
+	}
+	if (found) {
+		*found = all.contains(key);
+	}
+	return all.value(key).toObject();
+}

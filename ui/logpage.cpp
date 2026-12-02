@@ -24,12 +24,13 @@
 static const qint64 TOGETHER_SECS = 3;
 
 /* What a program may do, in a word for the list. */
-static QString ruleWord(const QJsonObject &rules, const QString &app) {
-	const QJsonObject apps = rules.value("apps").toObject();
-	if (!apps.contains(app)) {
+static QString ruleWord(const QJsonObject &rules, const QString &app, const QString &package) {
+	bool found = false;
+	const QJsonObject rule = ruleFor(rules, "apps", app, package, &found);
+	if (!found) {
 		return app.startsWith('(') ? QString() : T("Not set");
 	}
-	const QString net = apps.value(app).toObject().value("net").toString();
+	const QString net = rule.value("net").toString();
 	return net == "none" ? T("No network") : net == "lan" ? T("LAN only") : T("Internet");
 }
 
@@ -162,7 +163,7 @@ void LogPage::setRecords(const QJsonArray &all, const QJsonObject &rules) {
 		auto *item = new QTreeWidgetItem(m_programs);
 		item->setText(0, programName(first.value(app)));
 		item->setIcon(0, programIcon(first.value(app)));
-		item->setText(1, ruleWord(rules, app));
+		item->setText(1, ruleWord(rules, app, first.value(app).value("package").toString()));
 		item->setText(2, QString::number(places.value(app)));
 		item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, Qt::UserRole, app);
@@ -310,9 +311,16 @@ void LogPage::showRule(const QString &app) {
 	m_app = app;
 	/* Stand-ins (name lookups, closed ports) have no rule of their own. */
 	m_ruleRow->setVisible(!app.startsWith('('));
-	const QJsonObject apps = m_rules.value("apps").toObject();
-	const QJsonObject rule = apps.value(app).toObject();
-	const QString net = apps.contains(app) ? rule.value("net").toString("internet") : QString();
+	QString package;
+	for (const auto &v : m_records) {
+		if (v.toObject().value("app").toString() == app) {
+			package = v.toObject().value("package").toString();
+			break;
+		}
+	}
+	bool found = false;
+	const QJsonObject rule = ruleFor(m_rules, "apps", app, package, &found);
+	const QString net = found ? rule.value("net").toString("internet") : QString();
 	m_net->setCurrentIndex(qMax(0, m_net->findData(net)));
 	m_askEach->setChecked(rule.value("ask").toBool());
 	m_askEach->setEnabled(net == "internet");

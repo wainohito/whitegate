@@ -32,7 +32,6 @@ ListenPage::ListenPage(Client *client, QWidget *parent) : QWidget(parent), m_cli
 
 void ListenPage::setListeners(const QJsonArray &all, const QJsonObject &rules) {
 	m_tree->clear();
-	const QJsonObject services = rules.value("services").toObject();
 	const bool protecting = rules.value("mode").toString() != "log";
 	/* One row per service: its ports together, IPv4 and IPv6 as one;
 	 * reachable from the network if any of its ports is. */
@@ -75,8 +74,10 @@ void ListenPage::setListeners(const QJsonArray &all, const QJsonObject &rules) {
 			accept->addItem(T("Ask each time"), "ask");
 			accept->addItem(T("No one"), "none");
 			const QString app = l.value("app").toString();
-			const QString current = services.value(app).toObject().value("accept").toString(
-				protecting ? "none" : "any");
+			bool found = false;
+			const QJsonObject rule = ruleFor(rules, "services", app, l.value("package").toString(), &found);
+			const QString fallback = protecting ? "none" : "any";
+			const QString current = found ? rule.value("accept").toString(fallback) : fallback;
 			accept->setCurrentIndex(qMax(0, accept->findData(current)));
 			connect(accept, qOverload<int>(&QComboBox::activated), this, [this, accept, app] {
 				const QString error = m_client->setServiceRule(app, accept->currentData().toString());
