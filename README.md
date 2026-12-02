@@ -8,13 +8,22 @@
 - ZacOS 9 JA（1.18.35+ja7 から）に標準で入っている。NextSpace-J にも入れる予定
 - 開発中
 
-## インストール（Debian 13、amd64）
+## インストール
 
-[リリース](https://github.com/wainohito/whitegate/releases) から `whitegate_*_amd64.deb` を取得して：
+[リリース](https://github.com/wainohito/whitegate/releases) から、使っている Debian に合ったファイルを取得する。
+
+| Debian | CPU | ファイル |
+|---|---|---|
+| 13 | 64 ビット（amd64） | `whitegate_<版>_amd64.deb` |
+| 12 | 32 ビット（i386） | `whitegate_<版>_i386.deb`（0.1.4 から） |
+
+取得したファイルを apt で入れる（Debian 13 の例）：
 
 ```sh
 sudo apt install ./whitegate_0.1.3_amd64.deb
 ```
+
+Debian 12 の 64 ビット版には、まだ対応していない（amd64 のファイルは Debian 13 専用）。
 
 インストールするとすぐに**保護モード**で動き始める。apt・DNS・DHCP など OS の基本的な通信は
 初めから許可してある。ファイル共有や SSH など、外から接続を受けるものは許可していない。
