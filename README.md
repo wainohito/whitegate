@@ -65,6 +65,11 @@ dpkg --print-architecture    # amd64 なら 64 ビット、i386 なら 32 ビッ
 
 すでに起動しているアプリは、次に通信しようとしたときに確認の画面が出ます。
 
+**Window Maker** は `/etc/xdg/autostart` のプログラムを起動しないので、確認の画面を出す役目を
+ログインのときに起動する設定が要ります。`/usr/share/whitegate/windowmaker/whitegate-autostart` を
+`~/GNUstep/AutoStart/Enabled/` にコピーするか（Window Maker Live）、
+`~/GNUstep/Library/WindowMaker/autostart` から実行してください。
+
 ## はじめて使うとき
 
 ### 確認の画面が出たら

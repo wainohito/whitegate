@@ -14,3 +14,6 @@ install_data('../data/whitegate.desktop',
   install_dir: get_option('datadir') / 'applications')
 install_data('../data/whitegate-firstrun.desktop', '../data/whitegate-agent.desktop',
   install_dir: get_option('sysconfdir') / 'xdg' / 'autostart')
+# The same two at login for Window Maker, which doesn't read xdg/autostart.
+install_data('../data/windowmaker/whitegate-autostart',
+  install_dir: get_option('datadir') / 'whitegate' / 'windowmaker', install_mode: 'rwxr-xr-x')

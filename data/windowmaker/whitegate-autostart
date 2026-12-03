@@ -1,0 +1,11 @@
+#!/bin/sh
+# WhiteGate at login in Window Maker, which doesn't start the programs in
+# /etc/xdg/autostart: the part that asks about new connections, and the
+# first-run window that explains log mode (shown once per person).
+#
+# Window Maker Live: copy this file to ~/GNUstep/AutoStart/Enabled/
+# (or /etc/skel/GNUstep/AutoStart/Enabled/ for every new account).
+# Plain Window Maker: run it from ~/GNUstep/Library/WindowMaker/autostart.
+command -v whitegate >/dev/null 2>&1 || exit 0
+(sleep 3; exec whitegate --agent) >/dev/null 2>&1 &
+(sleep 8; exec whitegate --first-run) >/dev/null 2>&1 &

@@ -77,6 +77,12 @@ stopped without asking.
 
 Apps that are already running are asked about the next time they connect.
 
+**Window Maker** doesn't start the programs in `/etc/xdg/autostart`, so the
+part that asks the questions has to be started at login another way. Copy
+`/usr/share/whitegate/windowmaker/whitegate-autostart` to
+`~/GNUstep/AutoStart/Enabled/` (Window Maker Live), or run it from
+`~/GNUstep/Library/WindowMaker/autostart`.
+
 ## Getting started
 
 ### When a question appears
