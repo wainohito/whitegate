@@ -24,15 +24,18 @@ WhiteGate は、どのアプリが・どこと通信しようとしているか�
 | Debian | CPU | ダウンロードするファイル |
 |---|---|---|
 | 13 | 64 ビット（amd64） | `whitegate_<版>_amd64.deb` |
-| 12 | 32 ビット（i386） | `whitegate_<版>_i386.deb`（0.1.4 から） |
+| 13 | 32 ビット（i386） | `whitegate_<版>_i386.deb`（0.1.6 から） |
+| 13 | ARM 64 ビット（arm64） | `whitegate_<版>_arm64.deb`（0.1.6 から） |
+| 12 | 32 ビット（i386） | `whitegate_<版>.deb12u1_i386.deb`（0.1.4 から。0.1.5 までは `whitegate_<版>_i386.deb`） |
 
 Debian 12 の 64 ビット版には、まだ対応していません（amd64 のファイルは Debian 13 専用です）。
+自分でビルドする配布向けに、ソースパッケージ（`whitegate_<版>.dsc` と `.tar.xz`）も付けています。
 
 自分のパソコンがどれに当たるかは、端末（ターミナル）で次の 2 つを打つと分かります。
 
 ```sh
 cat /etc/debian_version      # 13.x なら Debian 13、12.x なら Debian 12
-dpkg --print-architecture    # amd64 なら 64 ビット、i386 なら 32 ビット
+dpkg --print-architecture    # amd64 なら 64 ビット、i386 なら 32 ビット、arm64 なら ARM
 ```
 
 ## インストール

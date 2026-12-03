@@ -30,15 +30,19 @@ WhiteGate shows itself in English, or in Japanese on a Japanese desktop.
 | Debian | CPU | File to download |
 |---|---|---|
 | 13 | 64-bit (amd64) | `whitegate_<version>_amd64.deb` |
-| 12 | 32-bit (i386) | `whitegate_<version>_i386.deb` (from 0.1.4) |
+| 13 | 32-bit (i386) | `whitegate_<version>_i386.deb` (from 0.1.6) |
+| 13 | ARM 64-bit (arm64) | `whitegate_<version>_arm64.deb` (from 0.1.6) |
+| 12 | 32-bit (i386) | `whitegate_<version>.deb12u1_i386.deb` (from 0.1.4; up to 0.1.5, `whitegate_<version>_i386.deb`) |
 
 64-bit Debian 12 isn't supported yet (the amd64 file is for Debian 13 only).
+For distributions that build it themselves, a source package
+(`whitegate_<version>.dsc` and `.tar.xz`) is attached too.
 
 To see which one your computer is, type these two commands in a terminal:
 
 ```sh
 cat /etc/debian_version      # 13.x is Debian 13, 12.x is Debian 12
-dpkg --print-architecture    # amd64 is 64-bit, i386 is 32-bit
+dpkg --print-architecture    # amd64 is 64-bit, i386 is 32-bit, arm64 is ARM
 ```
 
 ## Installing
