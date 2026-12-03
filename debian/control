@@ -22,7 +22,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends}, nftables, dbus, glib-networking, ca
 Description: personal firewall that allows only what you choose
  WhiteGate shows which programs talk to the Internet, the local network or
  nobody, and which services wait for connections from other computers, in
- plain words. In log mode (the first run) it only records connections, so
- the apps and the system's updates can be tried first and allowed later.
- .
- This version records only (log mode); blocking comes later.
+ plain words. A program reaches the network only once it is allowed: a
+ new one is asked about first, in a dialog that says which app wants to
+ reach where. Log mode only records connections, so the rules can be made
+ from what the computer actually does.
