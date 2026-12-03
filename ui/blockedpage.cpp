@@ -30,13 +30,23 @@ BlockedPage::BlockedPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	fitHeadings(m_tree);
 	layout->addWidget(m_tree, 1);
 	auto *row = new QHBoxLayout;
+	/* Said when an unknown program's connection is chosen: it can't be
+	 * allowed (that would let every unseen program through). */
+	m_note = new QLabel(T("The program had already given up this connection when WhiteGate looked, so it can't be told which program it was. If an app doesn't work, try again: WhiteGate then asks about it by name."), this);
+	m_note->setWordWrap(true);
+	m_note->hide();
+	row->addWidget(m_note, 1);
 	row->addStretch();
 	m_allow = new QPushButton(T("Allow…"), this);
 	m_allow->setEnabled(false);
-	row->addWidget(m_allow);
+	row->addWidget(m_allow, 0, Qt::AlignTop);
 	layout->addLayout(row);
 	connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this] {
-		m_allow->setEnabled(m_tree->currentItem() != nullptr);
+		QTreeWidgetItem *item = m_tree->currentItem();
+		const bool unknown = item &&
+			m_rows.value(item->data(0, Qt::UserRole).toInt()).value("app").toString() == "(unknown)";
+		m_allow->setEnabled(item && !unknown);
+		m_note->setVisible(unknown);
 	});
 	connect(m_allow, &QPushButton::clicked, this, [this] { allowChosen(); });
 	connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this] { allowChosen(); });
@@ -80,6 +90,9 @@ void BlockedPage::allowChosen() {
 		return;
 	}
 	const QJsonObject r = m_rows.value(item->data(0, Qt::UserRole).toInt());
+	if (r.value("app").toString() == "(unknown)") {
+		return;
+	}
 	const bool in = r.value("dir").toString() == "in";
 	const bool lan = r.value("lan").toBool();
 	const QString what = in ? QString("%1 ← %2").arg(programName(r), peerName(r))

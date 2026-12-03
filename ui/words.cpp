@@ -247,6 +247,8 @@ QString T(const char *english) {
 		{ "Color profiles", "色の設定" },
 		{ "Wi-Fi", "Wi-Fi" },
 		{ "Closed port", "閉じたポートへの接続" },
+		{ "The program had already given up this connection when WhiteGate looked, so it can't be told which program it was. If an app doesn't work, try again: WhiteGate then asks about it by name.",
+		  "WhiteGate が調べたときには、プログラムがこの接続をもうやめていたため、どのプログラムか分かりません。アプリが動かないときは、もう一度試してください。そのときはプログラムの名前でたずねます。" },
 	};
 	if (japanese()) {
 		const auto it = ja.constFind(QString::fromUtf8(english));

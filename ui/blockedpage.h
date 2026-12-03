@@ -6,6 +6,7 @@
 #include <QWidget>
 
 class Client;
+class QLabel;
 class QPushButton;
 class QTreeWidget;
 
@@ -21,4 +22,5 @@ private:
 	QList<QJsonObject> m_rows;
 	QTreeWidget *m_tree;
 	QPushButton *m_allow;
+	QLabel *m_note;
 };

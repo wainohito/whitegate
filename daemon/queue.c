@@ -203,6 +203,15 @@ static int on_packet(struct nfq_q_handle *qh, struct nfgenmsg *msg, struct nfq_d
 	}
 	wg_tuple_fill(&t, src, dst, l4, out);
 	WgProc *p = wg_attribute(&t, out);
+	/* Its socket already closed (the program gave the connection up
+	 * before this was looked at): the kernel still says whose it was,
+	 * as it was when the packet was queued. */
+	uint32_t quid;
+	if (out && p->pid == 0 && p->uid == (uid_t)-1 && strcmp(p->app_id, "(unknown)") == 0 &&
+			nfq_get_uid(nfa, &quid)) {
+		wg_proc_free(p);
+		p = wg_proc_unknown(quid, true);
+	}
 	const char *dns = wg_dns_name(t.family, t.remote);
 	if (p->pid == getpid()) {
 		/* whitegated itself (fetching filter lists). */
@@ -226,6 +235,15 @@ static int on_packet(struct nfq_q_handle *qh, struct nfgenmsg *msg, struct nfq_d
 		return 0;
 	}
 	WgVerdict v = out ? wg_decide_out(p, &t, dns) : wg_decide_in(p, &t);
+	/* A connection whose program can't be seen: almost always one its
+	 * program gave up before WhiteGate looked (it closed the socket within
+	 * milliseconds, as browsers and apt do with the slower of an IPv4 and
+	 * an IPv6 attempt). Asking would show a question about "an unknown
+	 * program" that nothing waits for, and allowing it would let every
+	 * unseen program through: refused, and recorded. */
+	if (v == WG_ASK && out && strcmp(p->app_id, "(unknown)") == 0) {
+		v = WG_REJECT;
+	}
 	if (v != WG_ASK) {
 		wg_store_add(p, out ? "out" : "in", &t, dns, v == WG_REJECT);
 		wg_proc_free(p);
@@ -416,6 +434,8 @@ bool wg_queue_start(void) {
 		nfq_set_queue_maxlen(qs[i], 4096);
 		/* A full queue lets packets through rather than dropping them. */
 		nfq_set_queue_flags(qs[i], NFQA_CFG_F_FAIL_OPEN, NFQA_CFG_F_FAIL_OPEN);
+		/* The owner of the packet's socket, taken when it is queued. */
+		nfq_set_queue_flags(qs[i], NFQA_CFG_F_UID_GID, NFQA_CFG_F_UID_GID);
 	}
 	const int size = 4 * 1024 * 1024;
 	const int fd = nfq_fd(nfq);
