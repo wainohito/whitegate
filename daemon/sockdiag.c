@@ -145,9 +145,13 @@ bool wg_sock_lookup(const WgTuple *t, uint32_t *inode, uid_t *uid) {
 	}
 	Collect c = { .one = true, .proto = t->proto };
 	/* TCP finds a socket by (local, remote); UDP by the way a packet would
-	 * arrive, (remote, local). Either order may be the one. */
+	 * arrive, (remote, local), so for UDP either order may be the one. Not
+	 * the other way round for TCP: the kernel then falls back to a socket
+	 * listening on the remote port, and a connection out to port 80 was
+	 * taken for the local web server listening on port 80. */
 	if ((request(&c, t->family, t->proto, ~0u, t->local, t->lport, t->remote, t->rport, false) && c.inode) ||
-			(request(&c, t->family, t->proto, ~0u, t->remote, t->rport, t->local, t->lport, false) && c.inode)) {
+			(t->proto != IPPROTO_TCP &&
+			 request(&c, t->family, t->proto, ~0u, t->remote, t->rport, t->local, t->lport, false) && c.inode)) {
 		*inode = c.inode;
 		*uid = c.uid;
 		return true;

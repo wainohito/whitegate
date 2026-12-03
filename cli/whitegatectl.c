@@ -94,7 +94,7 @@ static void status(void) {
 		printf("  paused until %s: nothing is stopped\n", u);
 		g_free(u);
 	} else if (strcmp(mode, "normal") == 0 && json_object_get_int_member_with_default(o, "desktops", 0) == 0) {
-		printf("  no one is at the desktop: recording only until someone logs in\n");
+		printf("  no one is at the desktop to ask: only what the rules allow can connect until someone logs in\n");
 	}
 	if (json_object_has_member(o, "allowed_for_now")) {
 		JsonObject *t = json_object_get_object_member(o, "allowed_for_now");
