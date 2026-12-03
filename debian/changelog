@@ -1,3 +1,17 @@
+whitegate (0.1.6) trixie; urgency=medium
+
+  * TCP の接続を、同じ番号のポートで待ち受けているサービスと取り違えていた
+    のを直す（ポート 80 で Web サーバーが動いていると、apt の接続がその
+    サーバーの通信とみなされて止められることがあった）。
+  * whitegatectl status：保護中にデスクトップに誰もいないとき「記録だけ」と
+    表示していたのを、実際の動作（許可したものだけを通す）に合わせる。
+  * Window Maker：ログインのときに確認の役目を起動するスクリプト
+    （/usr/share/whitegate/windowmaker/whitegate-autostart）を加える。
+  * Debian 13 の i386 と arm64 のパッケージ、ソースパッケージも配る。
+    Debian 12（i386）のパッケージは版に ~deb12u1 を付ける。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Thu, 03 Dec 2026 12:11:53 +0900
+
 whitegate (0.1.5) trixie; urgency=medium
 
   * 英語の画面を整える：英語の見出しが切れていた列を広げ、通信先の列を
