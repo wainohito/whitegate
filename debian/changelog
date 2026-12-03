@@ -1,3 +1,12 @@
+whitegate (0.1.8) trixie; urgency=medium
+
+  * Window Maker のキット whitegate-wmaker を加える：Dock のアイコン
+    （GNUstep）、WhiteGate の画面を NeXT 風に描く Qt のスタイル、
+    ログインのときに起動するスクリプト。
+  * 信頼するプログラムを /etc/whitegate/trusted-programs.d/ からも読む。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Thu, 03 Dec 2026 14:21:33 +0900
+
 whitegate (0.1.7) trixie; urgency=medium
 
   * どのプログラムか分からない外向きの接続（プログラムが数ミリ秒でやめ、
