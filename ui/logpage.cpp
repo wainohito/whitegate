@@ -85,10 +85,11 @@ LogPage::LogPage(const QString &kind, Client *client, QWidget *parent)
 	/* Every column can be dragged wider or narrower; the widths are kept. */
 	m_places->header()->setSectionResizeMode(QHeaderView::Interactive);
 	m_places->header()->setStretchLastSection(true);
-	const QList<int> widths = { 210, 96, 136, 40, 40 };
+	const QList<int> widths = { 180, 96, 136, 40, 40 };
 	for (int c = 0; c < widths.size(); c++) {
 		m_places->setColumnWidth(c, widths[c]);
 	}
+	fitHeadings(m_places);
 	QSettings st;
 	m_places->header()->restoreState(st.value("columns/places-" + kind).toByteArray());
 	rl->addWidget(m_places, 1);

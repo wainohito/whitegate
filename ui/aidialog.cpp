@@ -79,20 +79,23 @@ QString AiDialog::question(const QJsonObject &r) {
 		}
 		l << "■ OS：" + osName();
 	} else {
-		l << "My computer recorded the connection below. Please explain, for a beginner, what it is for and whether it is safe to allow.";
+		l << (r.contains("ask") ? "My computer is asking whether to allow the connection below. Please explain, for a beginner, what it is for and whether it is safe to allow."
+			: "My computer recorded the connection below. Please explain, for a beginner, what it is for and whether it is safe to allow.");
 		l << "";
 		l << "- Program: " + programName(r);
 		if (!r.value("exe").toString().isEmpty()) l << "  - Executable: " + r.value("exe").toString();
 		if (!r.value("package").toString().isEmpty()) l << "  - Debian package: " + r.value("package").toString();
 		if (!r.value("unit").toString().isEmpty()) l << "  - systemd service: " + r.value("unit").toString();
-		l << "- Direction: " + QString(in ? "incoming" : "outgoing");
+		l << "  - Kind: " + QString(r.value("kind").toString() == "system" ? "a system program" : "an app the user runs");
+		l << "- Direction: " + QString(in ? "from outside to this computer" : "from this computer to outside");
 		l << "- Other end: " + (r.value("host").toString().isEmpty() ? QString("(no host name)") : r.value("host").toString());
 		l << "  - IP address: " + r.value("ip").toString() + " (" + placeOf(r) + ")";
-		l << QString("- Port: %1/%2").arg(port).arg(proto);
+		l << QString("- Port: %1/%2").arg(port).arg(proto) + (portUse(port, proto).isEmpty() ? QString() : " (" + portUse(port, proto) + ")");
 		if (r.contains("ask")) {
 			l << "- Situation: the program is trying to connect right now, and I am asked whether to allow it.";
 		} else {
-			l << QString("- Seen %1 times").arg((qint64)r.value("count").toDouble());
+			l << QString("- Seen %1 times (first: %2, last: %3)").arg((qint64)r.value("count").toDouble())
+				.arg(when((qint64)r.value("first").toDouble()), when((qint64)r.value("last").toDouble()));
 		}
 		l << "- OS: " + osName();
 	}

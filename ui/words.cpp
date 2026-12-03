@@ -1,6 +1,9 @@
 #include "words.h"
 
 #include <QDateTime>
+#include <QFontMetrics>
+#include <QHeaderView>
+#include <QTreeWidget>
 #include <QHash>
 #include <QLocale>
 
@@ -394,4 +397,16 @@ QJsonObject ruleFor(const QJsonObject &rules, const QString &section, const QStr
 		*found = all.contains(key);
 	}
 	return all.value(key).toObject();
+}
+
+void fitHeadings(QTreeWidget *tree) {
+	const QFontMetrics fm(tree->header()->font());
+	QTreeWidgetItem *h = tree->headerItem();
+	for (int c = 0; c < tree->columnCount() - 1; c++) {
+		/* Room for the text, the margins and a sort arrow. */
+		const int need = fm.horizontalAdvance(h->text(c)) + 24;
+		if (tree->columnWidth(c) < need) {
+			tree->setColumnWidth(c, need);
+		}
+	}
 }

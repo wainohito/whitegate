@@ -68,6 +68,7 @@ AdblockPage::AdblockPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	m_lists->setColumnWidth(2, 70);
 	m_lists->setColumnWidth(3, 110);
 	m_lists->setColumnWidth(4, 60);
+	fitHeadings(m_lists);
 	ll->addWidget(m_lists);
 	auto *lrow = new QHBoxLayout;
 	auto *add = new QPushButton(T("Add a list…"), listBox);
@@ -92,6 +93,7 @@ AdblockPage::AdblockPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	m_sites->setColumnWidth(0, 260);
 	m_sites->setColumnWidth(1, 60);
 	m_sites->setColumnWidth(2, 110);
+	fitHeadings(m_sites);
 	sl->addWidget(m_sites);
 	auto *srow = new QHBoxLayout;
 	auto *reset = new QPushButton(T("Reset the numbers"), siteBox);

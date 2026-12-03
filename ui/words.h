@@ -4,6 +4,8 @@
 #include <QJsonObject>
 #include <QString>
 
+class QTreeWidget;
+
 /* Everything the window says, in the person's language (Japanese or
  * English), and plain names for the technical things it shows. */
 QString T(const char *english);
@@ -24,5 +26,8 @@ QString peerName(const QJsonObject &o);
  * found says whether there is one. */
 QJsonObject ruleFor(const QJsonObject &rules, const QString &section, const QString &app,
 	const QString &package, bool *found = nullptr);
+/* Widens the columns whose heading doesn't fit: the widths are set for
+ * Japanese headings, and some English ones are longer ("Direction"). */
+void fitHeadings(QTreeWidget *tree);
 /* "Today 14:03", "Yesterday 09:12", "11/27 08:00". */
 QString when(qint64 secs);

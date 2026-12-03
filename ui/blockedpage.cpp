@@ -27,6 +27,7 @@ BlockedPage::BlockedPage(Client *client, QWidget *parent) : QWidget(parent), m_c
 	for (int c = 0; c < widths.size(); c++) {
 		m_tree->setColumnWidth(c, widths[c]);
 	}
+	fitHeadings(m_tree);
 	layout->addWidget(m_tree, 1);
 	auto *row = new QHBoxLayout;
 	row->addStretch();

@@ -110,7 +110,8 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 				QProcess::startDetached("zacos9-help", { "zacos9/security.html" })) {
 			return;
 		}
-		QDesktopServices::openUrl(QUrl("https://github.com/wainohito/whitegate#readme"));
+		QDesktopServices::openUrl(QUrl(japanese() ? "https://github.com/wainohito/whitegate#readme"
+			: "https://github.com/wainohito/whitegate/blob/main/README.en.md"));
 	});
 
 	/* The log changes often while apps start: once a second at most. */
