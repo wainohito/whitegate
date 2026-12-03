@@ -164,6 +164,7 @@ sudo whitegatectl on | off
 
 ## 資料
 
+- OpenSnitch との違い：[docs/opensnitch.md](docs/opensnitch.md)
 - 仕様：[docs/spec.md](docs/spec.md)
 - 設計方針：[docs/design.md](docs/design.md)
 - ZacOS 9 JA のヘルプ「セキュリティと WhiteGate」：ZacOS のヘルプセンター ▸ ZacOS ヘルプ

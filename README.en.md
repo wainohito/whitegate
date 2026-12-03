@@ -186,6 +186,7 @@ your browser only when you choose **Ask an AI…**.
 
 ## Documents
 
+- How WhiteGate differs from OpenSnitch: [docs/opensnitch.en.md](docs/opensnitch.en.md)
 - Specification: [docs/spec.md](docs/spec.md) (in Japanese)
 - Design: [docs/design.md](docs/design.md) (in Japanese)
 - In ZacOS 9 JA, the help page "Security and WhiteGate": ZacOS's Help Center ▸ ZacOS Help
