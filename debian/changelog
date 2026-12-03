@@ -1,3 +1,14 @@
+whitegate (0.1.5) trixie; urgency=medium
+
+  * 英語の画面を整える：英語の見出しが切れていた列を広げ、通信先の列を
+    少し狭くして、英語でも最後の時刻まで見えるようにする。
+  * 英語の「AI に聞く」の文：確認中の通信でも「記録された」と書いていたのを
+    直し、日本語版と同じ項目（種類、用途、最初と最後の日時）を入れる。
+  * ヘルプ：ZacOS 以外では、英語の環境のとき英語の README を開く。
+  * 英語の README（README.en.md）を加え、パッケージの説明を今の動作に合わせる。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Thu, 03 Dec 2026 10:53:01 +0900
+
 whitegate (0.1.4) trixie; urgency=medium
 
   * NetworkManager の接続の確認（network-test.debian.org）のように、通信を
