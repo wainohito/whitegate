@@ -1,0 +1,16 @@
+#!/bin/sh
+# WhiteGate at login in Window Maker (whitegate-wmaker): its icon in the
+# Dock, the part that asks about new connections, and the first-run window
+# that explains log mode (once per person), in the NeXT look.
+#
+# Window Maker Live: copy this file to ~/GNUstep/AutoStart/Enabled/
+# (or /etc/skel/GNUstep/AutoStart/Enabled/ for every new account).
+# Plain Window Maker: run it from ~/GNUstep/Library/WindowMaker/autostart.
+command -v whitegate >/dev/null 2>&1 || exit 0
+export QT_STYLE_OVERRIDE=nextspace
+DOCK="@APP@"
+if [ -x "$DOCK" ] && ! pgrep -u "$(id -u)" -x WhiteGate >/dev/null 2>&1; then
+	("$DOCK" >/dev/null 2>&1 &)
+fi
+(sleep 3; exec whitegate --agent) >/dev/null 2>&1 &
+(sleep 8; exec whitegate --first-run) >/dev/null 2>&1 &

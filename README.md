@@ -68,10 +68,16 @@ dpkg --print-architecture    # amd64 なら 64 ビット、i386 なら 32 ビッ
 
 すでに起動しているアプリは、次に通信しようとしたときに確認の画面が出ます。
 
-**Window Maker** は `/etc/xdg/autostart` のプログラムを起動しないので、確認の画面を出す役目を
-ログインのときに起動する設定が要ります。`/usr/share/whitegate/windowmaker/whitegate-autostart` を
-`~/GNUstep/AutoStart/Enabled/` にコピーするか（Window Maker Live）、
-`~/GNUstep/Library/WindowMaker/autostart` から実行してください。
+**Window Maker** では、**whitegate-wmaker** も入れてください（`whitegate-wmaker_<版>_<CPU>.deb`）。
+Dock に WhiteGate の状態を示すアイコンが加わり、そこからモードを切り替えられます。WhiteGate の画面も
+NeXT 風の見た目になります。Window Maker は `/etc/xdg/autostart` のプログラムを起動しないので、
+`/usr/share/whitegate/wmaker/whitegate-autostart` を `~/GNUstep/AutoStart/Enabled/` にコピーするか
+（Window Maker Live）、`~/GNUstep/Library/WindowMaker/autostart` から実行してください。
+詳しくは [kits/wmaker](kits/wmaker/README.md) を見てください。
+（キットなしでも、`/usr/share/whitegate/windowmaker/whitegate-autostart` で確認の役目だけは起動できます。）
+
+**Xfce、GNOME、KDE Plasma など**では、本体だけで動きます。`/etc/xdg/autostart` から起動し、
+画面もデスクトップの見た目に合わせます。それぞれに合わせたキットも、今後用意します。
 
 ## はじめて使うとき
 

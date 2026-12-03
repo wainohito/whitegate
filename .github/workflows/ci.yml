@@ -91,7 +91,7 @@ jobs:
               useradd --create-home builder
               chown -R builder:builder /build
               runuser -u builder -- dpkg-buildpackage -b -us -uc -j"$(nproc)"
-              cp /build/whitegate_*.deb /out/
+              cp /build/whitegate_*.deb /build/whitegate-wmaker_*.deb /out/
               # The source package, for those who build WhiteGate into
               # their own system (as Window Maker Live keeps .dsc files).
               # Made from a fresh copy of the checkout, without .git.
@@ -102,7 +102,7 @@ jobs:
                 dpkg-source -I -b whitegate
                 cp whitegate_*.dsc whitegate_*.tar.* /out/
               fi
-              dpkg-deb --info /out/whitegate_*.deb | sed -n "/Package:/,/Depends:/p"
+              for d in /out/*.deb; do dpkg-deb --info "$d" | sed -n "/Package:/,/Depends:/p"; done
             '
 
       - name: List the package
@@ -113,6 +113,7 @@ jobs:
           name: whitegate-${{ matrix.arch }}${{ matrix.suffix }}
           path: |
             ${{ runner.temp }}/out/whitegate_*.deb
+            ${{ runner.temp }}/out/whitegate-wmaker_*.deb
             ${{ runner.temp }}/out/whitegate_*.dsc
             ${{ runner.temp }}/out/whitegate_*.tar.*
           if-no-files-found: error
@@ -154,7 +155,7 @@ jobs:
       - name: Checksums
         run: |
           cd packages
-          sha256sum whitegate_* > SHA256SUMS
+          sha256sum whitegate_* whitegate-wmaker_* > SHA256SUMS
           cat SHA256SUMS
 
       # Adds the packages to the tag's release, making the release if there
@@ -165,6 +166,7 @@ jobs:
           name: WhiteGate ${{ steps.version.outputs.version }}
           files: |
             packages/whitegate_*.deb
+            packages/whitegate-wmaker_*.deb
             packages/whitegate_*.dsc
             packages/whitegate_*.tar.*
             packages/SHA256SUMS

@@ -81,11 +81,19 @@ stopped without asking.
 
 Apps that are already running are asked about the next time they connect.
 
-**Window Maker** doesn't start the programs in `/etc/xdg/autostart`, so the
-part that asks the questions has to be started at login another way. Copy
-`/usr/share/whitegate/windowmaker/whitegate-autostart` to
-`~/GNUstep/AutoStart/Enabled/` (Window Maker Live), or run it from
-`~/GNUstep/Library/WindowMaker/autostart`.
+**Window Maker**: install **whitegate-wmaker** as well
+(`whitegate-wmaker_<version>_<arch>.deb`). It adds an icon in the Dock
+that shows WhiteGate's state and changes its mode, and draws WhiteGate's
+windows in the NeXT look. Window Maker doesn't start the programs in
+`/etc/xdg/autostart`, so copy `/usr/share/whitegate/wmaker/whitegate-autostart`
+to `~/GNUstep/AutoStart/Enabled/` (Window Maker Live), or run it from
+`~/GNUstep/Library/WindowMaker/autostart`. See [kits/wmaker](kits/wmaker/README.md).
+(Without the kit, `/usr/share/whitegate/windowmaker/whitegate-autostart`
+starts just the part that asks the questions.)
+
+**Xfce, GNOME, KDE Plasma and others** work with WhiteGate alone: they
+start its programs from `/etc/xdg/autostart`, and its windows follow the
+desktop's look. Kits made for them are planned.
 
 ## Getting started
 

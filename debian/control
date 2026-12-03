@@ -12,7 +12,10 @@ Build-Depends: debhelper-compat (= 13),
                libnetfilter-queue-dev,
                libpsl-dev,
                libsoup-3.0-dev,
-               qt6-base-dev
+               qt6-base-dev,
+               gnustep-make,
+               libgnustep-gui-dev,
+               gobjc
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 
@@ -26,3 +29,14 @@ Description: personal firewall that allows only what you choose
  new one is asked about first, in a dialog that says which app wants to
  reach where. Log mode only records connections, so the rules can be made
  from what the computer actually does.
+
+Package: whitegate-wmaker
+Architecture: linux-any
+Depends: ${shlibs:Depends}, ${misc:Depends}, whitegate (= ${binary:Version}),
+         gnustep-gui-runtime, gnustep-back
+Description: WhiteGate for Window Maker: Dock icon and NeXT look
+ Adds to WhiteGate, the personal firewall, what Window Maker needs: an icon
+ in the Dock that shows WhiteGate's state and changes its mode, a Qt style
+ that draws WhiteGate's windows in the NeXT look (only when they are opened
+ from Window Maker), and a script that starts them at login, as Window
+ Maker doesn't start the programs in /etc/xdg/autostart.

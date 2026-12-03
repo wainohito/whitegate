@@ -172,7 +172,25 @@ static char *sockets_json(bool listeners) {
  * something downloaded) can't, so it can't turn WhiteGate off or allow
  * itself; it can't press the real window's buttons either (Wayland).
  * More (another desktop's panel) in /etc/whitegate/trusted-programs, one
- * path a line. Over SSH: sudo whitegatectl (root may always). */
+ * path a line, or in a file of /etc/whitegate/trusted-programs.d (one a
+ * package, such as whitegate-wmaker's Dock icon). Over SSH: sudo whitegatectl (root may always). */
+/* Whether a file lists exe, one path a line. */
+static bool listed_in(const char *file, const char *exe) {
+	char *text = NULL;
+	if (!g_file_get_contents(file, &text, NULL, NULL)) {
+		return false;
+	}
+	char **lines = g_strsplit(text, "\n", -1);
+	bool ok = false;
+	for (char **l = lines; *l && !ok; l++) {
+		g_strstrip(*l);
+		ok = **l == '/' && strcmp(exe, *l) == 0;
+	}
+	g_strfreev(lines);
+	g_free(text);
+	return ok;
+}
+
 static bool trusted_program(guint32 pid) {
 	char link[64];
 	g_snprintf(link, sizeof(link), "/proc/%u/exe", pid);
@@ -189,15 +207,18 @@ static bool trusted_program(guint32 pid) {
 	for (guint i = 0; i < G_N_ELEMENTS(builtin) && !ok; i++) {
 		ok = strcmp(exe, builtin[i]) == 0;
 	}
-	char *more = NULL;
-	if (!ok && g_file_get_contents("/etc/whitegate/trusted-programs", &more, NULL, NULL)) {
-		char **lines = g_strsplit(more, "\n", -1);
-		for (char **l = lines; *l && !ok; l++) {
-			g_strstrip(*l);
-			ok = **l == '/' && strcmp(exe, *l) == 0;
+	if (!ok) {
+		ok = listed_in("/etc/whitegate/trusted-programs", exe);
+	}
+	GDir *dir = ok ? NULL : g_dir_open("/etc/whitegate/trusted-programs.d", 0, NULL);
+	if (dir) {
+		const char *name;
+		while (!ok && (name = g_dir_read_name(dir))) {
+			char *file = g_build_filename("/etc/whitegate/trusted-programs.d", name, NULL);
+			ok = name[0] != '.' && listed_in(file, exe);
+			g_free(file);
 		}
-		g_strfreev(lines);
-		g_free(more);
+		g_dir_close(dir);
 	}
 	if (!ok) {
 		g_message("refused a change from %s (pid %u): not WhiteGate's own window", exe, pid);

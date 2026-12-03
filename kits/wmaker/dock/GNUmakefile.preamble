@@ -1,0 +1,3 @@
+# whitegated is reached over D-Bus with GIO
+ADDITIONAL_OBJCFLAGS += $(shell pkg-config --cflags gio-2.0) -Wall
+ADDITIONAL_GUI_LIBS += $(shell pkg-config --libs gio-2.0)

@@ -1,0 +1,9 @@
+{
+  ApplicationName = "WG stat";
+  ApplicationDescription = "WhiteGate personal firewall: status in the Dock";
+  ApplicationRelease = "0.1";
+  NSIcon = "WhiteGate.png";
+  NSPrincipalClass = "NSApplication";
+  NSRole = "Application";
+  NSUseRunningCopy = YES;
+}
