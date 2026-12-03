@@ -3,6 +3,8 @@
 WhiteGate for Window Maker (Window Maker Live and others).
 Window Maker 向けの WhiteGate のキットです。
 
+![WhiteGate in Window Maker Live: the NeXT look and the Dock icon](../../docs/images/en/wmaker.png)
+
 - **Dock icon** (`WhiteGate.app`, GNUstep): a shield in the colour of
   WhiteGate's state (green: protecting, yellow: log only, grey: off).
   Its menu changes the mode, pauses, and opens WhiteGate's window.
