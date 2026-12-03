@@ -21,22 +21,41 @@ concurrency:
 jobs:
   package:
     name: ${{ matrix.system }} ${{ matrix.arch }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
+          # The source package (.dsc) is made once, with the amd64 build.
           - system: Debian 13
             arch: amd64
             image: debian:13-slim
             platform: linux/amd64
+            runner: ubuntu-24.04
+            source: true
+          - system: Debian 13
+            arch: i386
+            image: i386/debian:13-slim
+            platform: linux/386
+            runner: ubuntu-24.04
+          # On an Arm runner: no emulation, so as fast as the others.
+          - system: Debian 13
+            arch: arm64
+            image: debian:13-slim
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
           # Debian 12 i386: the oldest system WhiteGate builds for (GLib 2.74,
-          # units in /lib/systemd/system).
+          # units in /lib/systemd/system). Its version gets "~deb12u1", so
+          # its file differs from Debian 13's i386 one and Debian 13's
+          # package counts as newer when the system is upgraded. (GitHub
+          # shows the "~" in the file name as ".".)
           - system: Debian 12
             arch: i386
             image: i386/debian:12-slim
             platform: linux/386
+            runner: ubuntu-24.04
+            suffix: "~deb12u1"
     steps:
       # Checked out on the runner, then built with `docker run`: the
       # actions' Node can't run inside a 32-bit container.
@@ -49,6 +68,7 @@ jobs:
           docker run --rm --platform "${{ matrix.platform }}" \
             -v "$PWD:/src:ro" -v "$RUNNER_TEMP/out:/out" \
             -e DEBIAN_FRONTEND=noninteractive \
+            -e SUFFIX="${{ matrix.suffix }}" -e SOURCE="${{ matrix.source }}" \
             "${{ matrix.image }}" sh -euc '
               apt-get update
               apt-get install -y --no-install-recommends \
@@ -56,6 +76,10 @@ jobs:
               mkdir -p /build/whitegate
               cp -a /src/. /build/whitegate/
               cd /build/whitegate
+              if [ -n "$SUFFIX" ]; then
+                sed -i "1s/^whitegate (\([^)]*\))/whitegate (\1$SUFFIX)/" debian/changelog
+                head -1 debian/changelog
+              fi
               apt-get build-dep -y --no-install-recommends ./
 
               # Every warning fails, with the flags the package is built with.
@@ -68,6 +92,16 @@ jobs:
               chown -R builder:builder /build
               runuser -u builder -- dpkg-buildpackage -b -us -uc -j"$(nproc)"
               cp /build/whitegate_*.deb /out/
+              # The source package, for those who build WhiteGate into
+              # their own system (as Window Maker Live keeps .dsc files).
+              # Made from a fresh copy of the checkout, without .git.
+              if [ "$SOURCE" = true ]; then
+                mkdir -p /build/source/whitegate
+                cp -a /src/. /build/source/whitegate/
+                cd /build/source
+                dpkg-source -I -b whitegate
+                cp whitegate_*.dsc whitegate_*.tar.* /out/
+              fi
               dpkg-deb --info /out/whitegate_*.deb | sed -n "/Package:/,/Depends:/p"
             '
 
@@ -77,7 +111,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: whitegate-${{ matrix.arch }}
-          path: ${{ runner.temp }}/out/whitegate_*.deb
+          path: |
+            ${{ runner.temp }}/out/whitegate_*.deb
+            ${{ runner.temp }}/out/whitegate_*.dsc
+            ${{ runner.temp }}/out/whitegate_*.tar.*
           if-no-files-found: error
           retention-days: 14
 
@@ -117,7 +154,7 @@ jobs:
       - name: Checksums
         run: |
           cd packages
-          sha256sum whitegate_*.deb > SHA256SUMS
+          sha256sum whitegate_* > SHA256SUMS
           cat SHA256SUMS
 
       # Adds the packages to the tag's release, making the release if there
@@ -128,4 +165,6 @@ jobs:
           name: WhiteGate ${{ steps.version.outputs.version }}
           files: |
             packages/whitegate_*.deb
+            packages/whitegate_*.dsc
+            packages/whitegate_*.tar.*
             packages/SHA256SUMS
