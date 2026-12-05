@@ -209,4 +209,6 @@ your browser only when you choose **Ask an AI…**.
 - Design: [docs/design.md](docs/design.md) (in Japanese)
 - In ZacOS 9 JA, the help page "Security and WhiteGate": ZacOS's Help Center ▸ ZacOS Help
 
-License: MIT ([LICENSE](LICENSE))
+License: MIT ([LICENSE](LICENSE)), except the macOS version (`macos/`, in preparation), which is GPL-3.0 ([macos/LICENSE](macos/LICENSE)).
+The licenses do not grant the right to use the name "WhiteGate" or its icon: if you distribute a modified version, please give it a different name and icon.
+For contributing, see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -183,4 +183,6 @@ sudo whitegatectl on | off
 - 設計方針：[docs/design.md](docs/design.md)
 - ZacOS 9 JA のヘルプ「セキュリティと WhiteGate」：ZacOS のヘルプセンター ▸ ZacOS ヘルプ
 
-ライセンス：MIT（[LICENSE](LICENSE)）
+ライセンス：MIT（[LICENSE](LICENSE)）。ただし macOS 版（`macos/`、準備中）は GPL-3.0（[macos/LICENSE](macos/LICENSE)）です。
+「WhiteGate」の名前とアイコンを使う許可は含みません。改造して配るときは、別の名前とアイコンにしてください。
+貢献については [CONTRIBUTING.md](CONTRIBUTING.md) を見てください。

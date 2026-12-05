@@ -75,4 +75,37 @@
    通常モードとハードモード、AI に聞く。
 4. NextSpace-J の UI（GNUstep）。
 5. RenkuOS。
-6. macOS（Network Extension。Apple の開発者署名と専用の権限が必要）。
+6. macOS：まず Network Extension を使わない軽量版（見える化と外からの受け付け）。
+   遮断と確認ダイアログは、Apple の有料の開発者登録をしてから Network Extension 版で。
+
+## macOS 版で決まったこと（2026-12-05）
+
+- **まず軽量版を作る**：Apple の有料の開発者登録（年 99 ドル、日本では年 12,980 円）は、
+  主に自分で使う段階では割に合わない。無料の Apple ID では Network Extension を使えないので、
+  それを使わない軽量版を作る。要件は [macos-lite.md](macos-lite.md)。
+  - できること：アプリと通信先の一覧（ログモード）、いまの通信、ホスト名での表示、OS の通信の区別、
+    新しいアプリの通知、外からの受け付けの管理（標準ファイアウォールと pf）、AI に聞く。
+  - できないこと：アプリごとに外への通信を止めること、確認ダイアログ。
+- **実装**：Swift。UI は SwiftUI と AppKit（メニューバーは `MenuBarExtra`）。root で動く
+  whitegated（LaunchDaemon）が libproc と libpcap で通信を集め、アプリとは Unix ソケットと
+  JSON でつなぐ（メソッド名は D-Bus API に合わせる）。ルールとログの JSON の形は Linux 版に合わせ、
+  アプリのキーはコード署名（Bundle ID、Team ID）にする。C のコードは持ち込まず、判定のロジックを
+  Swift で書き直す。対応は macOS 14 以降、Universal Binary。署名は ad-hoc。
+- **配布**：GitHub。ソースからビルドしてインストールするスクリプトを本命にし、Releases には
+  ad-hoc 署名の `.pkg` を置く（初回は Gatekeeper の警告を「このまま開く」で通す）。
+  Homebrew の公式 cask は使えない。
+- **将来**：利用者が増えて有料化が見えたら、有料の開発者登録をして Network Extension 版
+  （`NEFilterDataProvider`、システム拡張）に移る。配布は Developer ID で署名・公証した DMG と
+  Sparkle。Mac App Store での有償版も選択肢として残す（Little Snitch Mini という前例がある）。
+  通信の収集の部分を差し替えるだけで移れるよう、軽量版のうちから分けておく。
+- **ライセンス**：`macos/` 以下は GPL-3.0（`macos/LICENSE`）。ほかは MIT のまま。
+  著作権を作者一人に保ち、将来の有償版（デュアルライセンス）を作れるようにする。
+  そのため `macos/` へのコードの提供は、CLA を用意するまで受け付けない（`CONTRIBUTING.md`）。
+  「WhiteGate」の名前とアイコンの使用はライセンスに含めない。
+- **広告・追跡のブロックの既定のリスト**：macOS 版では GPL-3.0 の 3 つ
+  （AdGuard DNS filter、AdGuard 日本語フィルタ、HaGeZi）だけにする。
+  Peter Lowe のリスト（pgl.yoyo.org）はライセンスがお金を生む使い方を禁じており、
+  StevenBlack の hosts は非商用のリスト（MVPS、Dan Pollock）と Peter Lowe のリストを含むため、
+  有償版を出す妨げになる。リストはアプリに同梱せず、オンにしたときに元の URL から取得し、
+  出典とライセンスを画面に示す。
+- **商標**：「WhiteGate」の登録状況を J-PlatPat（第 9 類・第 42 類）と USPTO で確認する（未了）。
