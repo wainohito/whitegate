@@ -9,7 +9,7 @@ import Foundation
 public enum API {
 	public static let socketPath = "/var/run/whitegate.sock"
 	/// Methods that change something: only root and administrators.
-	public static let changes: Set<String> = ["ClearLog", "SetNote", "ForgetNote"]
+	public static let changes: Set<String> = ["ClearLog", "SetNote", "ForgetNote", "SetInbound", "SetAccept"]
 }
 
 public struct APIError: Error, CustomStringConvertible {

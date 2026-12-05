@@ -101,6 +101,15 @@ public final class AppInfoResolver {
 			developer: s.developer)
 	}
 
+	/// A program that is not running (a launchd job waiting for a connection).
+	public func program(exe: String, uid: Int?) -> ProcInfo {
+		let s = staticInfo(exe)
+		let kind = s.inApplications ? "app" : (s.systemPath || (uid ?? 0) < 500) ? "system" : "app"
+		return ProcInfo(app: s.app, kind: kind, name: s.name, nameJa: s.nameJa, bundle: s.bundle,
+			bundleID: s.bundleID, exe: exe, team: s.team, apple: s.apple, uid: uid, pid: 0, via: nil,
+			developer: s.developer)
+	}
+
 	func staticInfo(_ exe: String) -> Static {
 		if let s = cache[exe] { return s }
 		var s = Static(app: exe, name: (exe as NSString).lastPathComponent, team: nil, apple: false,
@@ -134,7 +143,15 @@ public final class AppInfoResolver {
 
 	/// The outermost .app around a program: a browser's helpers count as the browser.
 	public static func outermostApp(_ path: String) -> String? {
-		let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+		var parts = path.split(separator: "/", omittingEmptySubsequences: false)
+		// Xcode's developer tools (Contents/Developer: python3, git, clang)
+		// are themselves, not Xcode: the app inside, if any (Python.app).
+		if let d = parts.firstIndex(of: "Developer"), d >= 2, parts[d - 1] == "Contents", parts[d - 2].hasSuffix(".app") {
+			parts = Array(parts[(d + 1)...])
+			guard let i = parts.firstIndex(where: { $0.hasSuffix(".app") }) else { return nil }
+			let head = path.split(separator: "/", omittingEmptySubsequences: false)
+			return (head[...d] + parts[...i]).joined(separator: "/")
+		}
 		guard let i = parts.firstIndex(where: { $0.hasSuffix(".app") }) else { return nil }
 		return parts[...i].joined(separator: "/")
 	}

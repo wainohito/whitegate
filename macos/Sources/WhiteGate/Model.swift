@@ -97,6 +97,10 @@ final class Model: ObservableObject {
 	@Published var programs: [Program] = []
 	@Published var connections: [Row] = []
 	@Published var listeners: [Row] = []
+	/// Who may connect to the services here (GetInbound): on, working, problem, services.
+	@Published var inbound: [String: Any] = [:]
+	var inboundOn: Bool { inbound["on"] as? Bool == true }
+	var admin: Bool { status["only_yours"] as? Bool != true }
 	@Published var problem: String?
 	/// whitegated under launchd: "running", "stopped" (turned off, or not
 	/// started) or "missing" (not installed).
@@ -113,19 +117,21 @@ final class Model: ObservableObject {
 		busy = true
 		let path = socketPath
 		DispatchQueue.global(qos: .userInitiated).async {
-			let result: Result<([String: Any], [[String: Any]], [[String: Any]], [[String: Any]]), Error> = Result {
+			let result: Result<([String: Any], [[String: Any]], [[String: Any]], [[String: Any]], [String: Any]), Error> = Result {
 				let c = try Client(path: path)
 				return (try c.call("GetStatus") as? [String: Any] ?? [:],
 					try c.call("GetLog") as? [[String: Any]] ?? [],
 					try c.call("GetConnections") as? [[String: Any]] ?? [],
-					try c.call("GetListeners") as? [[String: Any]] ?? [])
+					try c.call("GetListeners") as? [[String: Any]] ?? [],
+					(try? c.call("GetInbound") as? [String: Any]) ?? [:])
 			}
 			DispatchQueue.main.async {
 				self.busy = false
 				switch result {
-				case .success(let (status, log, conns, listeners)):
+				case .success(let (status, log, conns, listeners, inbound)):
 					self.problem = nil
 					self.status = status
+					self.inbound = inbound
 					self.programs = Self.programs(from: log)
 					self.connections = conns.map { o in
 						Row(id: o["id"] as? String ?? "\(o["pid"] ?? 0)|\(o["proto"] ?? "")|\(o["lport"] ?? 0)|\(o["ip"] ?? "")|\(o["port"] ?? 0)", o: o)
@@ -251,6 +257,28 @@ final class Model: ObservableObject {
 			}
 			DispatchQueue.main.async {
 				done(said)
+				self.refresh()
+			}
+		}
+	}
+
+	/// Manages who may connect, or stops (administrators).
+	func setInbound(on: Bool, done: @escaping (String?) -> Void) {
+		change("SetInbound", [on], done: done)
+	}
+
+	/// accept: "any", "lan" or "none"; minutes: "any" for that long.
+	func setAccept(app: String, accept: String, minutes: Int? = nil, done: @escaping (String?) -> Void = { _ in }) {
+		change("SetAccept", [app, accept] + (minutes.map { [$0] } ?? []), done: done)
+	}
+
+	private func change(_ method: String, _ args: [Any], done: @escaping (String?) -> Void) {
+		let path = socketPath
+		DispatchQueue.global(qos: .userInitiated).async {
+			var failure: String?
+			do { _ = try Client(path: path).call(method, args) } catch { failure = "\(error)" }
+			DispatchQueue.main.async {
+				done(failure)
 				self.refresh()
 			}
 		}

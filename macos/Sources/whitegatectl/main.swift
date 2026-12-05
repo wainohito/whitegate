@@ -19,6 +19,9 @@ let usage = T("""
 	  sockets                every socket, as lsof -i, with what each is
 	  log | now              the records / connections open now (JSON)
 	  clear [DAYS]           forget the log, or what is older than DAYS (administrators)
+	  inbound [on|off]       who may connect to the services here; manage it or not (administrators)
+	  accept PROGRAM any|lan|none   who may connect to that service (administrators)
+	  allow PROGRAM [TIME]   anyone, for a while (1h if no TIME; 30m, 2h) (administrators)
 
 	""", """
 	使い方: whitegatectl コマンド
@@ -32,6 +35,9 @@ let usage = T("""
 	  sockets                すべてのソケット（lsof -i と同じ範囲）と、その意味
 	  log | now              記録 / いまの通信（JSON）
 	  clear [日数]           記録を消す。日数を付けるとそれより前のものだけ（管理者）
+	  inbound [on|off]       外からの受け付けの設定。管理する・しない（管理者）
+	  accept プログラム any|lan|none  そのサービスを誰でも・LAN 内だけ・受け付けない（管理者）
+	  allow プログラム [時間] しばらく誰でも受け付ける（省くと 1 時間。30m、2h など）（管理者）
 
 	""")
 
@@ -91,6 +97,30 @@ func program(_ c: Client, _ word: String) throws -> (app: String, info: [String:
 	return (app, info, recs.filter { $0["app"] as? String == app }, listening)
 }
 
+/// The service meant, among those waiting and those with a rule: its record key.
+func service(_ c: Client, _ word: String) throws -> String {
+	let ls = (try c.call("GetListeners") as? [[String: Any]] ?? []).filter { $0["accept"] != nil }
+	var apps = Set(matches(ls, word).compactMap { $0["app"] as? String })
+	if apps.isEmpty {
+		let rules = (try c.call("GetInbound") as? [String: Any])?["services"] as? [String: Any] ?? [:]
+		apps = Set(rules.keys.filter { $0 == word || ($0 as NSString).lastPathComponent == word })
+	}
+	guard let app = apps.first else {
+		fail(T("no service called \"\(word)\" is waiting (whitegatectl listening)", "「\(word)」という待ち受け中のサービスはありません（whitegatectl listening）"))
+	}
+	if apps.count > 1 {
+		fail(T("\"\(word)\" could be: ", "「\(word)」に当たるものが複数あります: ") + apps.sorted().joined(separator: ", "))
+	}
+	return app
+}
+
+/// "30m", "2h", "90" (minutes).
+func minutes(_ s: String) -> Int? {
+	if s.hasSuffix("h"), let n = Int(s.dropLast()) { return n * 60 }
+	if s.hasSuffix("m"), let n = Int(s.dropLast()) { return n }
+	return Int(s)
+}
+
 // MARK: - Commands
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -105,7 +135,14 @@ do {
 	case "status":
 		let s = try c.call("GetStatus") as? [String: Any] ?? [:]
 		let since = Date(timeIntervalSince1970: TimeInterval(s["since"] as? Int ?? 0))
-		print(T("WhiteGate Lite: records only (stops nothing)", "WhiteGate Lite：記録だけ（何も止めません）"))
+		let inb = try c.call("GetInbound") as? [String: Any] ?? [:]
+		print(inb["on"] as? Bool == true
+			? T("WhiteGate Lite: records, and manages who may connect to the services here (whitegatectl listening)",
+				"WhiteGate Lite：記録と、外からの受け付けの管理（whitegatectl listening）")
+			: T("WhiteGate Lite: records only (stops nothing)", "WhiteGate Lite：記録だけ（何も止めません）"))
+		if inb["on"] as? Bool == true, let problem = inb["problem"] as? String {
+			print(T("the rules cannot be put in place", "受け付けの規則を入れられません") + ": \(problem)")
+		}
 		print(T("version", "版") + ": \(s["version"] ?? "?")  " + T("running since", "起動") + " \(since)")
 		print(T("watching with", "通信の見張り") + ": \(s["collecting"] ?? "?")  " + T("open now", "いまの通信")
 			+ ": \(s["flows"] ?? 0)  " + T("records", "記録") + ": \(s["records"] ?? 0)")
@@ -221,11 +258,20 @@ do {
 			print(role == "service" ? T("■ Waiting for connections", "■ 接続を待っているサービス")
 				: T("■ Apps' own ends of UDP conversations (not services)", "■ アプリの UDP の通信の自分側の口（サービスではない）"))
 			for s in here.sorted(by: { ($0["lport"] as? Int ?? 0) < ($1["lport"] as? Int ?? 0) }) {
-				print("  \(endpoint(s["local"] as? String, s["lport"] as? Int))/\(s["proto"] ?? "?")  \(shownName(s))  (\(reachName(s["reach"] as? String)))")
+				let accept = s["accept"].map { _ in "  → " + Words.accept(s["accept"] as? String, until: s["until"] as? Int) } ?? ""
+				print("  \(endpoint(s["local"] as? String, s["lport"] as? Int))/\(s["proto"] ?? "?")  \(shownName(s))  (\(reachName(s["reach"] as? String)))\(accept)")
 			}
 		}
 		print("")
-		print(Words.reachNote(firewallOn: Words.firewallOn()))
+		let inb = try c.call("GetInbound") as? [String: Any] ?? [:]
+		if inb["on"] as? Bool == true {
+			print(T("WhiteGate manages who may connect (→). Change it with whitegatectl accept / allow.",
+				"外からの受け付けを WhiteGate が管理しています（→ のところ）。whitegatectl accept / allow で変えられます。"))
+		} else {
+			print(Words.reachNote(firewallOn: Words.firewallOn()))
+			print(T("WhiteGate does not manage who may connect: sudo whitegatectl inbound on",
+				"外からの受け付けは管理していません。管理するには: sudo whitegatectl inbound on"))
+		}
 		let inside = all.count - ls.count
 		if inside > 0 {
 			print(T("Left out: \(inside) waiting only for the T2 chip inside this Mac (whitegatectl sockets shows them).",
@@ -259,6 +305,38 @@ do {
 		}
 		let n = try c.call("ClearLog", args) as? Int ?? 0
 		print(T("forgot \(n) records", "記録を \(n) 件消しました"))
+	case "inbound":
+		if args.count >= 2 {
+			guard ["on", "off"].contains(args[1]) else { fail("inbound on|off") }
+			_ = try c.call("SetInbound", [args[1] == "on"])
+		}
+		let inb = try c.call("GetInbound") as? [String: Any] ?? [:]
+		if inb["on"] as? Bool == true {
+			print(T("Managed: services waiting when this was turned on are open to the LAN; those that come later are refused until you choose.",
+				"管理しています。管理を始めたときに待ち受けていたサービスは LAN 内だけ、後から現れたものは選ぶまで受け付けません。"))
+			if let problem = inb["problem"] as? String { print(T("the rules cannot be put in place", "受け付けの規則を入れられません") + ": \(problem)") }
+			let rules = inb["services"] as? [String: [String: Any]] ?? [:]
+			for (app, r) in rules.sorted(by: { $0.key < $1.key }) {
+				print("  \(Words.accept(r["accept"] as? String, until: r["until"] as? Int))\t\(app)")
+			}
+		} else {
+			print(T("Not managed: nothing is refused (the choices made before are kept).",
+				"管理していません。何も断りません（前に選んだ設定は覚えています）。"))
+		}
+	case "accept":
+		guard args.count >= 3, Inbound.choices.contains(args[2]) else { fail("accept " + T("PROGRAM", "プログラム") + " any|lan|none") }
+		let app = try service(c, args[1])
+		_ = try c.call("SetAccept", [app, args[2]])
+		print("\(app): \(Words.accept(args[2]))")
+	case "allow":
+		guard args.count >= 2 else { fail("allow " + T("PROGRAM [TIME]", "プログラム [時間]")) }
+		guard let m = args.count >= 3 ? minutes(args[2]) : 60, m > 0 else { fail(T("TIME: 30m, 2h, …", "時間: 30m、2h など")) }
+		let app = try service(c, args[1])
+		let r = try c.call("SetAccept", [app, "any", m]) as? [String: Any] ?? [:]
+		print("\(app): \(Words.accept("any", until: r["until"] as? Int))")
+		if (try c.call("GetInbound") as? [String: Any])?["on"] as? Bool != true {
+			print(T("(not managed now: it takes effect with whitegatectl inbound on)", "（今は管理していないので、whitegatectl inbound on で効きます）"))
+		}
 	default:
 		print(usage, terminator: "")
 		exit(2)

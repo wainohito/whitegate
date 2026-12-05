@@ -34,6 +34,23 @@ public enum Words {
 	}
 
 	/// What "every network" means, and what else decides whether others get through.
+	/// Who may connect to a service (Inbound): "any", "lan", "none", or
+	/// "always" (DHCP's, never refused); until: "any" ends then.
+	public static func accept(_ a: String?, until: Int? = nil) -> String {
+		switch a {
+		case "any":
+			if let until {
+				let t = DateFormatter.localizedString(from: Date(timeIntervalSince1970: TimeInterval(until)), dateStyle: .none, timeStyle: .short)
+				return T("anyone, until \(t)", "誰でも（\(t) まで）")
+			}
+			return T("anyone", "誰でも")
+		case "lan": return T("the LAN only", "LAN 内だけ")
+		case "none": return T("no one", "受け付けない")
+		case "always": return T("always (the network's setup)", "常に（ネットワークの設定用）")
+		default: return T("not managed", "管理していない")
+		}
+	}
+
 	public static func reachNote(firewallOn: Bool?) -> String {
 		let fw: String
 		switch firewallOn {

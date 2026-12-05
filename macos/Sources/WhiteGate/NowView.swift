@@ -115,6 +115,8 @@ struct ListeningView: View {
 	@State private var clients: Set<Row.ID> = []
 	@State private var shown: Program?
 	@State private var asking: Program?
+	@State private var askingOn = false
+	@State private var said: String?
 
 	/// What others could connect to: not the T2 chip's link inside the Mac.
 	func rows(_ role: String) -> [Row] {
@@ -126,6 +128,7 @@ struct ListeningView: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
+			managing
 			Text(T("Services waiting for others to connect", "ほかから接続されるのを待っているサービス")).font(.headline)
 			table(rows("service"), selection: $services)
 			Text(T("Apps' own ends of UDP conversations (not services: they answer only those the app talks to)",
@@ -140,18 +143,59 @@ struct ListeningView: View {
 					Text(T("Left out: \(internalCount) waiting only for the T2 chip inside this Mac (whitegatectl sockets shows them).",
 						"内部の T2 チップとの連絡用の待ち受け \(internalCount) 件は、外からは届かないので除いています（whitegatectl sockets で見られます）。"))
 				}
-				Text(T("Double-click a row for what the program is; right-click to ask an AI. Accepting or refusing them comes in a later version.",
-					"行をダブルクリックすると、プログラムの説明が開きます。右クリックで AI に聞けます。受け付けるかどうかの設定は、後の版で加えます。"))
+				Text(T("Double-click a row for what the program is; right-click to ask an AI.",
+					"行をダブルクリックすると、プログラムの説明が開きます。右クリックで AI に聞けます。"))
 			}
 			.font(.caption).foregroundStyle(.secondary)
 			.fixedSize(horizontal: false, vertical: true)
 		}
 		.padding(10)
+		.confirmationDialog(T("Manage who may connect?", "外からの受け付けを管理しますか？"), isPresented: $askingOn) {
+			Button(T("Manage", "管理する")) {
+				model.setInbound(on: true) { said = $0 }
+			}
+		} message: {
+			Text(T("The services waiting now stay open to the LAN (AirPlay, AirDrop and the like keep working); those that start waiting later are refused until you choose. Connections from this Mac itself are never refused.",
+				"いま待ち受けているサービスは、LAN 内からだけ受け付けます（AirPlay や AirDrop などはそのまま使えます）。これから待ち受けを始めるものは、選ぶまで受け付けません。この Mac の中からの接続は、いつも通します。"))
+		}
 		.onAppear {
 			DispatchQueue.global().async {
 				let on = Words.firewallOn()
 				DispatchQueue.main.async { firewallOn = on }
 			}
+		}
+	}
+
+	/// Whether WhiteGate manages who may connect, and turning it on or off.
+	var managing: some View {
+		GroupBox {
+			VStack(alignment: .leading, spacing: 4) {
+				HStack {
+					Image(systemName: model.inboundOn ? "lock.shield.fill" : "lock.open")
+						.foregroundStyle(model.inboundOn ? .green : .secondary)
+					Text(model.inboundOn
+						? T("WhiteGate decides who may connect to the services below.", "下のサービスに誰が接続できるかを、WhiteGate が決めています。")
+						: T("WhiteGate does not decide who may connect: it only shows them.", "外からの受け付けは管理していません（見せるだけです）。"))
+					Spacer()
+					Button(model.inboundOn ? T("Stop managing", "管理をやめる") : T("Manage…", "管理する…")) {
+						if model.inboundOn {
+							model.setInbound(on: false) { said = $0 }
+						} else {
+							askingOn = true
+						}
+					}
+					.disabled(!model.admin || model.problem != nil)
+				}
+				if let p = model.inbound["problem"] as? String, model.inboundOn {
+					Text(T("The rules cannot be put in place: ", "受け付けの規則を入れられません: ") + p).foregroundStyle(.red)
+				}
+				if !model.admin {
+					Text(T("Only administrators can change it.", "変えられるのは管理者だけです。")).foregroundStyle(.orange)
+				}
+				if let said { Text(said).foregroundStyle(.red) }
+			}
+			.font(.callout)
+			.padding(2)
 		}
 	}
 
@@ -175,7 +219,47 @@ struct ListeningView: View {
 				.width(min: 90, ideal: 160)
 			TableColumn(T("Who can connect", "接続できる相手")) { r in Text(Words.reach(r.o["reach"] as? String)) }
 				.width(min: 100, ideal: 160)
+			TableColumn(T("Accepts", "受け付け")) { r in AcceptMenu(o: r.o) }
+				.width(min: 110, ideal: 150)
 		}
 		.modifier(RowActions(rows: rows, shown: $shown, asking: $asking))
+	}
+}
+
+/// Who may connect to one service: a menu, for administrators while managed.
+struct AcceptMenu: View {
+	// Not from the environment: a table's cell may be drawn again after its
+	// row is gone (a service stopped), without it.
+	private var model: Model { Model.shared }
+	let o: [String: Any]
+
+	var body: some View {
+		let accept = o["accept"] as? String
+		let app = o["app"] as? String ?? ""
+		if accept == nil || accept == "always" {
+			Text(accept == nil ? "—" : Words.accept(accept)).foregroundStyle(.secondary)
+				.help(accept == nil ? T("Not managed (Manage… above), or reachable from this Mac only.", "管理していないか、この Mac の中からしか届かないものです。") : "")
+		} else {
+			Menu {
+				ForEach(Inbound.choices, id: \.self) { a in
+					Button(Words.accept(a)) { model.setAccept(app: app, accept: a) }
+				}
+				Divider()
+				Button(T("Anyone, for an hour", "1 時間だけ誰でも")) { model.setAccept(app: app, accept: "any", minutes: 60) }
+			} label: {
+				Label(Words.accept(accept, until: o["until"] as? Int), systemImage: icon(accept))
+			}
+			.menuStyle(.borderlessButton)
+			.fixedSize()
+			.disabled(!model.admin)
+		}
+	}
+
+	func icon(_ a: String?) -> String {
+		switch a {
+		case "any": return "globe"
+		case "lan": return "house"
+		default: return "nosign"
+		}
 	}
 }

@@ -52,7 +52,12 @@ struct ContentView: View {
 		}
 		.onChange(of: model.focus?.app) { _, app in
 			guard app != nil, let kind = model.focus?.kind else { return }
-			tab = kind == "app" ? "apps" : "system"
+			if kind == "listening" {
+				tab = "listening"
+				model.focus = nil // that tab shows them all
+			} else {
+				tab = kind == "app" ? "apps" : "system"
+			}
 		}
 		// While the window is open: everything, every 3 seconds, and in the
 		// Dock. Closed: only the state, for the menu bar, and not in the Dock.

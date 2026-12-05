@@ -39,7 +39,20 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 		let items = r["news"] as? [[String: Any]] ?? []
 		let system = defaults.bool(forKey: Self.systemKey)
 		var fresh: [[String: Any]] = []
-		for o in items {
+		for o in items where o["refused"] as? Bool == true {
+			// A service that started waiting and is refused: told always (also
+			// macOS's), each time a program is new to the rules.
+			guard !firstTime, defaults.bool(forKey: Self.appsKey) else { continue }
+			let c = UNMutableNotificationContent()
+			let name = Words.plain(o) ?? Words.name(o)
+			let port = "\(o["lport"] as? Int ?? 0)/\(o["proto"] as? String ?? "")"
+			c.title = T("\(name) waits for connections: refused", "\(name) が外からの接続を待っています（受け付けていません）")
+			c.body = T("Port \(port). To let others connect, choose in “Waiting for connections”.",
+				"ポート \(port)。ほかの機器から使うときは、「外からの受け付け」で選んでください。")
+			c.userInfo = ["app": o["app"] as? String ?? "", "kind": "listening"]
+			post(c, id: "refused-\(o["app"] as? String ?? "")")
+		}
+		for o in items where o["refused"] as? Bool != true {
 			guard let app = o["app"] as? String, !told.contains(app) else { continue }
 			told.insert(app)
 			if o["kind"] as? String == "app" || system { fresh.append(o) }

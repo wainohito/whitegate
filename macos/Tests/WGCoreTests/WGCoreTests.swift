@@ -58,6 +58,10 @@ final class AppInfoTests: XCTestCase {
 		let helper = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"
 		XCTAssertEqual(AppInfoResolver.outermostApp(helper), "/Applications/Google Chrome.app")
 		XCTAssertNil(AppInfoResolver.outermostApp("/usr/bin/curl"))
+		let py = "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"
+		XCTAssertEqual(AppInfoResolver.outermostApp(py),
+			"/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app", "Xcode's Python is not Xcode")
+		XCTAssertNil(AppInfoResolver.outermostApp("/Applications/Xcode.app/Contents/Developer/usr/bin/git"))
 	}
 
 	func testPlaces() {
@@ -446,5 +450,93 @@ final class QUICPacketTests: XCTestCase {
 
 	func testNotQUIC() {
 		XCTAssertNil(read([UInt8](repeating: 0x55, count: 1250)))
+	}
+}
+
+final class LaunchJobsTests: XCTestCase {
+	func testEntries() {
+		let d: [String: Any] = ["Label": "com.apple.netbiosd", "Program": "/usr/sbin/netbiosd",
+			"Sockets": ["NS": ["SockServiceName": "netbios-ns", "SockType": "dgram"],
+				"Unix": ["SockPathName": "/var/run/x"],
+				"Many": [["SockServiceName": "8021"], ["SockServiceName": 8022, "SockPassive": false]]]]
+		let e = Dictionary(LaunchJobs.entries(d), uniquingKeysWith: { a, _ in a })
+		XCTAssertEqual(Set(e.keys), ["137/udp", "8021/tcp"])
+		XCTAssertEqual(e["137/udp"].map(LaunchJobs.name), "netbiosd")
+		XCTAssertEqual(LaunchJobs.name(LaunchJob(label: "com.openssh.sshd", program: nil)), "sshd")
+	}
+
+	func testThisMac() {
+		XCTAssertEqual(LaunchJobs.job(port: 137, proto: "udp")?.label, "com.apple.netbiosd")
+	}
+}
+
+final class InboundTests: XCTestCase {
+	let smb = Waiting(app: "/usr/sbin/smbd", proto: "tcp", port: 445)
+	let mdns = Waiting(app: "/usr/sbin/mDNSResponder", proto: "udp", port: 5353)
+	let chromeMDNS = Waiting(app: "com.google.Chrome", proto: "udp", port: 5353)
+	let dev = Waiting(app: "/usr/bin/python3", proto: "tcp", port: 8000)
+	let dhcp = Waiting(app: "/usr/libexec/configd", proto: "udp", port: 68)
+
+	func testTurningOnKeepsWhatIsThereOnTheLAN() {
+		let r = Inbound(path: nil)
+		XCTAssertTrue(r.adopt([dev]).isEmpty, "off: nothing is taken in")
+		r.turn(on: true, waiting: [smb, mdns])
+		XCTAssertEqual(r.accept(smb.app), "lan")
+		XCTAssertEqual(r.adopt([smb, dev]), [dev.app], "what comes later")
+		XCTAssertEqual(r.accept(dev.app), "none")
+	}
+
+	func testSharedPortGetsTheMostOpen() {
+		let r = Inbound(path: nil)
+		r.turn(on: true, waiting: [mdns])
+		r.adopt([chromeMDNS, dev, dhcp])
+		let p = r.ports([mdns, chromeMDNS, dev, dhcp])
+		XCTAssertEqual(p["5353/udp"], "lan")
+		XCTAssertEqual(p["8000/tcp"], "none")
+		XCTAssertNil(p["68/udp"], "DHCP's answers always pass")
+	}
+
+	func testForAWhile() {
+		let r = Inbound(path: nil)
+		r.turn(on: true, waiting: [smb])
+		r.set(smb.app, accept: "any", minutes: 60, now: 1000)
+		XCTAssertEqual(r.services[smb.app], ServiceRule(accept: "any", until: 1000 + 3600, back: "lan"))
+		r.set(smb.app, accept: "any", minutes: 10, now: 2000)
+		XCTAssertEqual(r.services[smb.app]?.back, "lan", "longer again: still back to what it was")
+		XCTAssertFalse(r.expire(now: 2000))
+		XCTAssertTrue(r.expire(now: 2600))
+		XCTAssertEqual(r.services[smb.app], ServiceRule(accept: "lan"))
+	}
+
+	func testSavedAndRead() throws {
+		let path = NSTemporaryDirectory() + "wg-rules-\(getpid()).json"
+		defer { unlink(path) }
+		let r = Inbound(path: path)
+		r.turn(on: true, waiting: [smb])
+		r.set(dev.app, accept: "none", now: 0)
+		try r.save()
+		let again = Inbound(path: path)
+		XCTAssertTrue(again.on)
+		XCTAssertEqual(again.services, r.services)
+	}
+
+	func testRuleset() {
+		let text = Inbound.ruleset(ports: ["445/tcp": "lan", "8000/tcp": "none", "22/tcp": "none", "137/udp": "lan", "5353/udp": "any"],
+			interfaces: ["en0", "awdl0"], lan: ["192.168.0.0/24", "fe80::/10"])
+		XCTAssertEqual(text, """
+			# WhiteGate Lite: who may connect to the services waiting on this Mac.
+			pass in quick on { awdl0 en0 } proto tcp from { 192.168.0.0/24, fe80::/10 } to any port 445 flags S/SA keep state
+			block drop in quick on { awdl0 en0 } proto tcp from any to any port { 22 445 8000 } flags S/SA
+			pass in quick on { awdl0 en0 } proto udp from { 192.168.0.0/24, fe80::/10 } to any port 137 keep state
+			block drop in quick on { awdl0 en0 } proto udp from any to any port 137
+
+			""")
+	}
+
+	func testCIDR() {
+		XCTAssertEqual(Interfaces.cidr(family: AF_INET, address: [192, 168, 0, 51], mask: [255, 255, 255, 0]), "192.168.0.0/24")
+		let (ifs, lan) = Interfaces.forRules()
+		XCTAssertFalse(ifs.contains("lo0"))
+		XCTAssertTrue(lan.contains("fe80::/10"))
 	}
 }

@@ -87,3 +87,49 @@ extension Interfaces {
 		return out
 	}
 }
+
+extension Interfaces {
+	/// For the inbound rules: the interfaces they apply to (up, and not the
+	/// loopback nor the link to the T2 chip), and the networks that count as
+	/// the LAN (those of every interface, virtual machines' included, as
+	/// address/prefix), with the link-local ones (AirDrop uses them).
+	public static func forRules() -> (interfaces: [String], lan: [String]) {
+		var ifs = Set<String>(), toT2 = Set<String>()
+		var lan: Set<String> = ["fe80::/10", "169.254.0.0/16"]
+		var list: UnsafeMutablePointer<ifaddrs>?
+		guard getifaddrs(&list) == 0 else { return ([], []) }
+		defer { freeifaddrs(list) }
+		var p = list
+		while let ifa = p?.pointee {
+			defer { p = ifa.ifa_next }
+			let name = String(cString: ifa.ifa_name)
+			let flags = Int32(ifa.ifa_flags)
+			guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0 else { continue }
+			ifs.insert(name)
+			guard let a = ifa.ifa_addr, let m = ifa.ifa_netmask else { continue }
+			let family = Int32(a.pointee.sa_family)
+			var addr: [UInt8], mask: [UInt8]
+			switch family {
+			case AF_INET:
+				addr = a.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin_addr) { Array($0) } }
+				mask = m.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin_addr) { Array($0) } }
+			case AF_INET6:
+				addr = a.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) } }
+				mask = m.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) } }
+				if Addr.isInternal(Endpoint(family: AF_INET6, bytes: addr, port: 0)) { toT2.insert(name) }
+				if addr[0] == 0xfe, (addr[1] & 0xc0) == 0x80 { continue }
+			default:
+				continue
+			}
+			lan.insert(cidr(family: family, address: addr, mask: mask))
+		}
+		return (ifs.subtracting(toT2).sorted(), lan.sorted())
+	}
+
+	/// 192.168.0.51 with 255.255.255.0: "192.168.0.0/24".
+	public static func cidr(family: Int32, address: [UInt8], mask: [UInt8]) -> String {
+		let net = zip(address, mask).map { $0 & $1 }
+		let bits = mask.reduce(0) { $0 + $1.nonzeroBitCount }
+		return Endpoint(family: family, bytes: net, port: 0).ip + "/\(bits)"
+	}
+}

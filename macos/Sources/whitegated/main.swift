@@ -88,10 +88,17 @@ final class Daemon {
 	var timers: [DispatchSourceTimer] = []
 
 	let notes: Notes
+	/// Who may connect to the services waiting here (rules.json), and pf.
+	let inbound: Inbound
+	var pfToken: String?      // our reference to pf being on
+	var pfRules: String?      // the anchor's rules as last loaded
+	var pfProblem: String?
+	var tokenFile: String { (stateDir as NSString).appendingPathComponent("pf-token") }
 
 	init() {
 		store = Store(path: (stateDir as NSString).appendingPathComponent("log.json"))
 		notes = Notes(path: (stateDir as NSString).appendingPathComponent("notes.json"))
+		inbound = Inbound(path: (stateDir as NSString).appendingPathComponent("rules.json"))
 	}
 
 	func start() throws {
@@ -113,7 +120,17 @@ final class Daemon {
 			log("cannot watch flows: \(String(cString: err))")
 		}
 		scanInterfaces()
-		every(5) { self.scanListeners() }
+		// A reference a run before this one took, not given back (it crashed).
+		if !asUser, let old = try? String(contentsOfFile: tokenFile, encoding: .utf8) {
+			PF.release(old.trimmingCharacters(in: .whitespacesAndNewlines))
+			unlink(tokenFile)
+		}
+		applyInbound()
+		every(5) {
+			self.scanListeners()
+			self.applyInbound()
+		}
+		every(60) { self.applyInbound(verify: true) }
 		every(10) { self.scanInterfaces() }
 		every(10) { wg_nstat_refresh() }
 		every(60) { self.save() }
@@ -172,6 +189,121 @@ final class Daemon {
 		vmNets = Interfaces.virtualMachineSubnets()
 		listeners = Sockets.listeners()
 		listening = Set(listeners.map { "\($0.pid)|\($0.proto)|\($0.local.port)" })
+	}
+
+	// MARK: - Inbound
+
+	/// A listener as the API shows it: its program (launchd's waiting jobs
+	/// as themselves), where it waits, and who may reach it.
+	func listenerInfo(_ l: Listener) -> [String: Any] {
+		var o: [String: Any]
+		// launchd holding the socket of a job not started yet: that job.
+		if l.pid == 1, let job = LaunchJobs.job(port: l.local.port, proto: l.proto) {
+			if let exe = job.program, FileManager.default.fileExists(atPath: exe) {
+				o = apps.program(exe: exe, uid: 0).json()
+			} else {
+				o = ["app": job.label, "kind": "system", "name": LaunchJobs.name(job), "uid": 0, "pid": 0]
+			}
+			o["job"] = job.label
+			o["via"] = "launchd"
+			o["waiting"] = true // started when a connection comes
+		} else {
+			o = apps.resolve(pid: l.pid, name: "").json()
+		}
+		o["proto"] = l.proto
+		o["local"] = l.local.ip
+		o["lport"] = l.local.port
+		o["reach"] = l.reach(vm: vmNets)
+		o["role"] = l.role
+		if ruled(o) {
+			let app = o["app"] as? String ?? "?"
+			if Inbound.alwaysOpen.contains("\(l.local.port)/\(l.proto)") {
+				o["accept"] = "always"
+			} else if inbound.on {
+				o["accept"] = inbound.accept(app)
+				o["until"] = inbound.services[app]?.until
+			}
+		}
+		return o
+	}
+
+	/// Whether the rules are about it: a service others could reach.
+	func ruled(_ o: [String: Any]) -> Bool {
+		o["role"] as? String == "service" && ["any", "network", "vm"].contains(o["reach"] as? String ?? "")
+	}
+
+	func waitingServices() -> [Waiting] {
+		listeners.map(listenerInfo).filter(ruled).map {
+			Waiting(app: $0["app"] as? String ?? "?", proto: $0["proto"] as? String ?? "tcp", port: $0["lport"] as? Int ?? 0)
+		}
+	}
+
+	func saveInbound() {
+		do { try inbound.save() } catch { log("cannot save the rules: \(error)") }
+	}
+
+	/// Keeps pf's anchor as the rules and the services waiting now want it;
+	/// verify: also when nothing changed, whether pf still has it (pf goes
+	/// off when the Mac starts, and someone may have turned it off).
+	func applyInbound(verify: Bool = false) {
+		guard !asUser else { return }
+		let now = Int(Date().timeIntervalSince1970)
+		if inbound.expire(now: now) { saveInbound() }
+		guard inbound.on else {
+			stopPF()
+			return
+		}
+		let infos = listeners.map(listenerInfo).filter(ruled)
+		let ws = infos.map {
+			Waiting(app: $0["app"] as? String ?? "?", proto: $0["proto"] as? String ?? "tcp", port: $0["lport"] as? Int ?? 0)
+		}
+		let added = inbound.adopt(ws)
+		if !added.isEmpty {
+			saveInbound()
+			// Told as news: a service started waiting, and is refused.
+			for app in added {
+				guard var o = infos.first(where: { $0["app"] as? String == app }) else { continue }
+				newsSeq += 1
+				o["seq"] = newsSeq
+				o["time"] = now
+				o["refused"] = true
+				news.append(o)
+			}
+			if news.count > 100 { news.removeFirst(news.count - 100) }
+		}
+		let (ifs, lan) = Interfaces.forRules()
+		let text = Inbound.ruleset(ports: inbound.ports(ws), interfaces: ifs, lan: lan)
+		var load = text != pfRules
+		if !load, verify, !PF.enabled || (text.contains("block") && PF.loadedRules.isEmpty) {
+			log("pf lost the rules: loading them again")
+			load = true
+		}
+		guard load else { return }
+		if pfToken == nil || !PF.enabled {
+			if let t = pfToken { PF.release(t) }
+			pfToken = PF.enable()
+			if let t = pfToken { try? t.write(toFile: tokenFile, atomically: true, encoding: .utf8) }
+		}
+		PF.ensureAnchorPoint()
+		if let e = PF.load(text) {
+			if pfProblem != e { log("cannot load the pf rules: \(e)") }
+			pfProblem = e
+			pfRules = nil
+		} else {
+			pfProblem = nil
+			pfRules = text
+		}
+	}
+
+	/// The rules taken away and pf given back.
+	func stopPF() {
+		guard pfRules != nil || pfToken != nil else { return }
+		PF.flush()
+		if let t = pfToken { PF.release(t) }
+		unlink(tokenFile)
+		pfToken = nil
+		pfRules = nil
+		pfProblem = nil
 	}
 
 	// MARK: - Flows
@@ -332,15 +464,34 @@ final class Daemon {
 				return o
 			}
 		case "GetListeners":
-			return listeners.map { l -> [String: Any] in
-				var o = describe(apps.resolve(pid: l.pid, name: "").json())
-				o["proto"] = l.proto
-				o["local"] = l.local.ip
-				o["lport"] = l.local.port
-				o["reach"] = l.reach(vm: vmNets)
-				o["role"] = l.role
-				return o
-			}
+			return listeners.map { describe(listenerInfo($0)) }
+		case "GetInbound":
+			// pf: what pf holds in the anchor now (administrators: it names the LAN's networks).
+			return ["on": inbound.on, "working": pfRules != nil && pfProblem == nil, "problem": pfProblem as Any,
+				"pf": admin && !asUser ? PF.run(["-a", PF.anchor, "-v", "-s", "rules"]).out : "",
+				"states": admin && !asUser ? PF.run(["-s", "states"]).out.split(separator: "\n").filter { l in
+					inbound.services.isEmpty ? false : listeners.contains { l.contains(":\($0.local.port) ") || l.contains("[\($0.local.port)]") } && !l.contains("udp")
+				}.joined(separator: "\n") : "",
+				"services": inbound.services.mapValues { $0.json() },
+				"always_open": Inbound.alwaysOpen.sorted()] as [String: Any]
+		case "SetInbound":
+			// SetInbound(on): on, the services waiting now are open to the LAN
+			// and those that come later refused; off, nothing is refused.
+			guard let on = args.first as? Bool else { throw APIError("SetInbound(on)") }
+			inbound.turn(on: on, waiting: waitingServices())
+			saveInbound()
+			applyInbound()
+			return NSNull()
+		case "SetAccept":
+			// SetAccept(app, accept[, minutes]): "any", "lan" or "none"; with
+			// minutes, "any" for that long and then back to what it was.
+			guard args.count >= 2, let app = args[0] as? String, let accept = args[1] as? String,
+				Inbound.choices.contains(accept) else { throw APIError("SetAccept(app, any|lan|none[, minutes])") }
+			let minutes = args.count > 2 ? args[2] as? Int : nil
+			inbound.set(app, accept: accept, minutes: minutes, now: Int(Date().timeIntervalSince1970))
+			saveInbound()
+			applyInbound()
+			return inbound.services[app]?.json() ?? [:]
 		case "GetSockets":
 			// Everything, as lsof -i: what each is, rather than leaving any out.
 			return Sockets.all().compactMap { s -> [String: Any]? in
@@ -411,7 +562,7 @@ umask(0o077)
 if !asUser {
 	mkdir(stateDir, 0o700)
 	chmod(stateDir, 0o700)
-	for f in ["log.json", "notes.json"] { chmod((stateDir as NSString).appendingPathComponent(f), 0o600) }
+	for f in ["log.json", "notes.json", "rules.json"] { chmod((stateDir as NSString).appendingPathComponent(f), 0o600) }
 }
 let daemon = Daemon()
 do {
@@ -426,6 +577,7 @@ for sig in [SIGTERM, SIGINT] {
 	let s = DispatchSource.makeSignalSource(signal: sig, queue: daemon.queue)
 	s.setEventHandler {
 		daemon.save()
+		daemon.stopPF()
 		unlink(socketPath)
 		log("stopped")
 		exit(0)
