@@ -1,3 +1,15 @@
+whitegate (0.2.0) trixie; urgency=medium
+
+  * WhiteGate のアイコン（W と G を重ねた緑の盾）を加える。画面、メニューの
+    項目、Window Maker の Dock のアイコンをこれにそろえる。
+  * debian/copyright：ライセンスは「WhiteGate」の名前とアイコンを使う許可を
+    含まないことを書く。
+  * macOS 版の軽量版 WhiteGate Lite を加える（macos/、GPL-3.0。この Debian
+    パッケージには含まれず、リリースに .pkg として添付する）：どのプログラムが
+    どこと通信したかの記録と、外からの受け付けの管理。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Sun, 06 Dec 2026 00:12:45 +0900
+
 whitegate (0.1.8) trixie; urgency=medium
 
   * Window Maker のキット whitegate-wmaker を加える：Dock のアイコン
