@@ -3,9 +3,56 @@
 import SwiftUI
 import WGCore
 
+/// Opening a row's program: its details on double-click, or Ask an AI,
+/// from the menu of the row (right click).
+struct RowActions: ViewModifier {
+	@EnvironmentObject var model: Model
+	let rows: [Row]
+	@Binding var shown: Program?
+	@Binding var asking: Program?
+
+	func body(content: Content) -> some View {
+		content
+			.contextMenu(forSelectionType: Row.ID.self) { ids in
+				if let o = rows.first(where: { ids.contains($0.id) })?.o {
+					Button(T("Show details", "詳しく見る")) { shown = model.program(for: o) }
+					Button(T("Ask an AI…", "AI に聞く…")) { asking = model.program(for: o) }
+				}
+			} primaryAction: { ids in
+				if let o = rows.first(where: { ids.contains($0.id) })?.o { shown = model.program(for: o) }
+			}
+			.sheet(item: $shown) { p in ProgramSheet(program: p) }
+			.sheet(item: $asking) { p in AskSheet(program: p, listening: model.listening(of: p.id)) }
+	}
+}
+
+/// A program's details (as in the Apps and macOS tabs), over another tab.
+struct ProgramSheet: View {
+	@EnvironmentObject var model: Model
+	@Environment(\.dismiss) private var dismiss
+	let program: Program
+
+	var body: some View {
+		VStack(spacing: 0) {
+			ProgramDetail(program: model.programs.first { $0.id == program.id } ?? program)
+			Divider()
+			HStack {
+				Spacer()
+				Button(T("Close", "閉じる")) { dismiss() }
+					.keyboardShortcut(.cancelAction)
+			}
+			.padding(10)
+		}
+		.frame(width: 780, height: 600)
+	}
+}
+
 struct NowView: View {
 	@EnvironmentObject var model: Model
 	@State private var place = "all"
+	@State private var selection: Set<Row.ID> = []
+	@State private var shown: Program?
+	@State private var asking: Program?
 
 	var rows: [Row] {
 		model.connections
@@ -21,7 +68,7 @@ struct NowView: View {
 			}
 			.pickerStyle(.segmented)
 			.frame(maxWidth: 640)
-			Table(rows) {
+			Table(rows, selection: $selection) {
 				TableColumn(T("Program", "プログラム")) { r in
 					HStack(spacing: 6) {
 						Image(nsImage: model.icon(r.o["bundle"] as? String ?? r.o["exe"] as? String))
@@ -52,6 +99,10 @@ struct NowView: View {
 				}
 				.width(min: 100, ideal: 140)
 			}
+			.modifier(RowActions(rows: rows, shown: $shown, asking: $asking))
+			Text(T("Double-click a row for what the program is; right-click to ask an AI.",
+				"行をダブルクリックすると、プログラムの説明と通信先が開きます。右クリックで AI に聞けます。"))
+				.font(.caption).foregroundStyle(.secondary)
 		}
 		.padding(10)
 	}
@@ -60,6 +111,10 @@ struct NowView: View {
 struct ListeningView: View {
 	@EnvironmentObject var model: Model
 	@State private var firewallOn: Bool?
+	@State private var services: Set<Row.ID> = []
+	@State private var clients: Set<Row.ID> = []
+	@State private var shown: Program?
+	@State private var asking: Program?
 
 	/// What others could connect to: not the T2 chip's link inside the Mac.
 	func rows(_ role: String) -> [Row] {
@@ -72,12 +127,12 @@ struct ListeningView: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
 			Text(T("Services waiting for others to connect", "ほかから接続されるのを待っているサービス")).font(.headline)
-			table(rows("service"))
+			table(rows("service"), selection: $services)
 			Text(T("Apps' own ends of UDP conversations (not services: they answer only those the app talks to)",
 				"アプリの UDP の通信の自分側の口（サービスではありません。アプリが話している相手にだけ答えます）"))
 				.font(.headline)
 				.padding(.top, 6)
-			table(rows("client"))
+			table(rows("client"), selection: $clients)
 				.frame(maxHeight: 180)
 			VStack(alignment: .leading, spacing: 3) {
 				Text(Words.reachNote(firewallOn: firewallOn))
@@ -85,7 +140,8 @@ struct ListeningView: View {
 					Text(T("Left out: \(internalCount) waiting only for the T2 chip inside this Mac (whitegatectl sockets shows them).",
 						"内部の T2 チップとの連絡用の待ち受け \(internalCount) 件は、外からは届かないので除いています（whitegatectl sockets で見られます）。"))
 				}
-				Text(T("Accepting or refusing them comes in a later version.", "受け付けるかどうかの設定は、後の版で加えます。"))
+				Text(T("Double-click a row for what the program is; right-click to ask an AI. Accepting or refusing them comes in a later version.",
+					"行をダブルクリックすると、プログラムの説明が開きます。右クリックで AI に聞けます。受け付けるかどうかの設定は、後の版で加えます。"))
 			}
 			.font(.caption).foregroundStyle(.secondary)
 			.fixedSize(horizontal: false, vertical: true)
@@ -99,8 +155,8 @@ struct ListeningView: View {
 		}
 	}
 
-	func table(_ rows: [Row]) -> some View {
-		Table(rows) {
+	func table(_ rows: [Row], selection: Binding<Set<Row.ID>>) -> some View {
+		Table(rows, selection: selection) {
 			TableColumn(T("Program", "プログラム")) { r in
 				HStack(spacing: 6) {
 					Image(nsImage: model.icon(r.o["bundle"] as? String ?? r.o["exe"] as? String))
@@ -120,5 +176,6 @@ struct ListeningView: View {
 			TableColumn(T("Who can connect", "接続できる相手")) { r in Text(Words.reach(r.o["reach"] as? String)) }
 				.width(min: 100, ideal: 160)
 		}
+		.modifier(RowActions(rows: rows, shown: $shown, asking: $asking))
 	}
 }

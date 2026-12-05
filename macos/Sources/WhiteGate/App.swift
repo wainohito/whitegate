@@ -6,7 +6,10 @@ import WGCore
 
 @main
 struct WhiteGateApp: App {
-	@StateObject private var model = Model()
+	// Not a @StateObject: the App would then be built again each time the
+	// model changes (every 3 seconds), and with it the menu bar, losing the
+	// items macOS adds to the Window menu. Only the views watch the model.
+	private let model = Model.shared
 
 	var body: some Scene {
 		Window("WhiteGate Lite", id: "main") {
@@ -15,6 +18,11 @@ struct WhiteGateApp: App {
 				.frame(minWidth: 860, minHeight: 520)
 		}
 		.defaultSize(width: 1040, height: 680)
+
+		Settings {
+			SettingsView()
+				.environmentObject(model)
+		}
 	}
 }
 
@@ -43,18 +51,34 @@ struct ContentView: View {
 /// The mode, and whether whitegated is there at all.
 struct StatusBar: View {
 	@EnvironmentObject var model: Model
-	@State private var clearing: Int?? = nil // days, or nil for all, while asking
-	@State private var cleared: String?
+	@State private var failure: String?
 
 	var body: some View {
 		HStack(spacing: 10) {
-			if let problem = model.problem {
+			if model.problem != nil {
 				Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
 				VStack(alignment: .leading, spacing: 2) {
-					Text(T("WhiteGate's service isn't running.", "WhiteGate のサービスが動いていません。")).bold()
-					Text(T("Install it: cd macos && make && sudo make install", "入れるには：cd macos && make && sudo make install"))
-						.font(.caption).foregroundStyle(.secondary)
-					Text(problem).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+					switch model.service {
+					case "missing":
+						Text(T("WhiteGate Lite's service isn't installed.", "WhiteGate Lite のサービスが入っていません。")).bold()
+						Text(T("Install it: cd macos && make && sudo make install", "入れるには：cd macos && make && sudo make install"))
+							.font(.caption).foregroundStyle(.secondary)
+					case "stopped":
+						Text(T("The service is off: nothing is recorded.", "サービスを止めています。今は何も記録していません。")).bold()
+						Text(T("Start it here, or in Settings.", "ここか、設定で動かせます。"))
+							.font(.caption).foregroundStyle(.secondary)
+					default:
+						Text(T("Cannot reach the service.", "サービスとやりとりできません。")).bold()
+						Text(model.problem ?? "").font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+					}
+					if let failure {
+						Text(failure).font(.caption).foregroundStyle(.red).lineLimit(2)
+					}
+				}
+				if model.service == "stopped" {
+					Button(T("Start…", "動かす…")) {
+						model.setService(on: true) { failure = $0 }
+					}
 				}
 			} else {
 				Image(systemName: "eye.circle.fill").foregroundStyle(.blue).font(.title2)
@@ -72,47 +96,16 @@ struct StatusBar: View {
 			}
 			Spacer()
 			if model.problem == nil {
-				VStack(alignment: .trailing, spacing: 4) {
-					Text(T("\(model.programs.count) programs · \(model.connections.count) open now",
-						"プログラム \(model.programs.count) 件・いまの通信 \(model.connections.count) 件"))
-						.font(.caption).foregroundStyle(.secondary)
-					if let cleared {
-						Text(cleared).font(.caption).foregroundStyle(.secondary)
-					}
-				}
-				Menu(T("Clear the log", "記録を消す")) {
-					Button(T("Older than a day", "1 日より前のもの")) { clearing = .some(1) }
-					Button(T("Older than a week", "1 週間より前のもの")) { clearing = .some(7) }
-					Button(T("Older than 30 days", "30 日より前のもの")) { clearing = .some(30) }
-					Divider()
-					Button(T("All of it", "すべて")) { clearing = .some(nil) }
-				}
-				.fixedSize()
-				.disabled(model.status["only_yours"] as? Bool == true)
-				.help(model.status["only_yours"] as? Bool == true
-					? T("Only administrators can clear the log.", "記録を消せるのは管理者だけです。") : "")
+				Text(T("\(model.programs.count) programs · \(model.connections.count) open now",
+					"プログラム \(model.programs.count) 件・いまの通信 \(model.connections.count) 件"))
+					.font(.caption).foregroundStyle(.secondary)
 			}
-		}
-		.confirmationDialog(clearQuestion, isPresented: Binding(get: { clearing != nil }, set: { if !$0 { clearing = nil } })) {
-			Button(T("Clear", "消す"), role: .destructive) {
-				if case .some(let days) = clearing {
-					model.clearLog(days: days) { cleared = $0 }
-				}
-				clearing = nil
+			SettingsLink {
+				Image(systemName: "gearshape")
 			}
-		} message: {
-			Text(T("The records are gone for good. Connections from now on are recorded as before.",
-				"消した記録は元に戻せません。これからの通信は、今までどおり記録します。"))
+			.help(T("Settings", "設定"))
 		}
 		.padding(.horizontal, 14)
 		.padding(.vertical, 10)
-	}
-
-	var clearQuestion: String {
-		switch clearing {
-		case .some(.some(let d)) where d == 1: return T("Clear what was last seen more than a day ago?", "1 日より前に最後に通信した記録を消しますか？")
-		case .some(.some(let d)): return T("Clear what was last seen more than \(d) days ago?", "\(d) 日より前に最後に通信した記録を消しますか？")
-		default: return T("Clear the whole log?", "記録をすべて消しますか？")
-		}
 	}
 }

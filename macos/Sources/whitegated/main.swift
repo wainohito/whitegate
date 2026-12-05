@@ -297,7 +297,7 @@ final class Daemon {
 			save()
 			return n
 		case "GetConnections":
-			return flows.values.compactMap { f -> [String: Any]? in
+			return flows.compactMap { source, f -> [String: Any]? in
 				guard let r = f.remote, f.state != "Closed", f.state != "TimeWait", mine(f.proc.uid) else { return nil }
 				var o = describe(f.proc.json())
 				o["proto"] = f.proto
@@ -313,6 +313,7 @@ final class Daemon {
 				o["known"] = Known.of(ip: r.ip, host: h?.name, port: r.port, dnsServers: dnsServers)
 				o["dir"] = f.dir
 				o["state"] = f.state == "SynSent" ? "connecting" : "open"
+				o["id"] = String(source) // the same while the flow lives
 				o["rx"] = f.rx
 				o["tx"] = f.tx
 				return o

@@ -52,6 +52,7 @@ install:
 	install -m 644 -o root -g wheel data/$(LABEL).plist $(PLIST)
 	rm -rf "$(APPS)/$(APPNAME)" $(APPS)/WhiteGate.app
 	cp -R "$(APP)" "$(APPS)/$(APPNAME)"
+	launchctl enable system/$(LABEL)
 	launchctl bootstrap system $(PLIST)
 	@sleep 1
 	@$(BIN)/whitegatectl status

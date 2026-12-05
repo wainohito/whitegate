@@ -35,11 +35,18 @@ struct Row: Identifiable {
 
 @MainActor
 final class Model: ObservableObject {
+	static let shared = Model()
+
 	@Published var status: [String: Any] = [:]
 	@Published var programs: [Program] = []
 	@Published var connections: [Row] = []
 	@Published var listeners: [Row] = []
 	@Published var problem: String?
+	/// whitegated under launchd: "running", "stopped" (turned off, or not
+	/// started) or "missing" (not installed).
+	@Published var service = "running"
+	static let label = "org.whitegate.whitegated"
+	static let plist = "/Library/LaunchDaemons/org.whitegate.whitegated.plist"
 
 	private var icons: [String: NSImage] = [:]
 	private var busy = false
@@ -64,8 +71,8 @@ final class Model: ObservableObject {
 					self.problem = nil
 					self.status = status
 					self.programs = Self.programs(from: log)
-					self.connections = conns.enumerated().map { i, o in
-						Row(id: "\(o["pid"] ?? 0)|\(o["lport"] ?? 0)|\(o["ip"] ?? "")|\(o["port"] ?? 0)|\(i)", o: o)
+					self.connections = conns.map { o in
+						Row(id: o["id"] as? String ?? "\(o["pid"] ?? 0)|\(o["proto"] ?? "")|\(o["lport"] ?? 0)|\(o["ip"] ?? "")|\(o["port"] ?? 0)", o: o)
 					}
 					self.listeners = listeners.map { o in
 						Row(id: "\(o["pid"] ?? 0)|\(o["proto"] ?? "")|\(o["local"] ?? "")|\(o["lport"] ?? 0)", o: o)
@@ -73,6 +80,7 @@ final class Model: ObservableObject {
 				case .failure(let e):
 					self.problem = "\(e)"
 				}
+				self.checkService()
 			}
 		}
 	}
@@ -85,6 +93,64 @@ final class Model: ObservableObject {
 			return Program(id: app, info: rs.max { ($0["last"] as? Int ?? 0) < ($1["last"] as? Int ?? 0) } ?? [:],
 				destinations: dests)
 		}.sorted { Words.shown($0.info).localizedStandardCompare(Words.shown($1.info)) == .orderedAscending }
+	}
+
+	/// Asks launchd whether whitegated runs (a normal user may ask).
+	func checkService() {
+		DispatchQueue.global(qos: .utility).async {
+			let state: String
+			if !FileManager.default.fileExists(atPath: Self.plist) {
+				state = "missing"
+			} else {
+				let out = Self.run("/bin/launchctl", ["print", "system/\(Self.label)"]).out
+				state = out.contains("state = running") ? "running" : "stopped"
+			}
+			DispatchQueue.main.async { self.service = state }
+		}
+	}
+
+	/// Turns whitegated on or off for good (until turned again, across
+	/// restarts): launchctl as root, so macOS asks for an administrator's password.
+	func setService(on: Bool, done: @escaping (String?) -> Void) {
+		let l = Self.label
+		let sh = on
+			? "/bin/launchctl enable system/\(l); /bin/launchctl bootstrap system \(Self.plist) 2>/dev/null; true"
+			: "/bin/launchctl disable system/\(l); /bin/launchctl bootout system/\(l) 2>/dev/null; true"
+		let prompt = on ? T("WhiteGate Lite wants to start its service.", "WhiteGate Lite のサービスを動かします。")
+			: T("WhiteGate Lite wants to stop its service.", "WhiteGate Lite のサービスを止めます。")
+		let script = "do shell script \"\(sh)\" with administrator privileges with prompt \"\(prompt)\""
+		DispatchQueue.global(qos: .userInitiated).async {
+			let r = Self.run("/usr/bin/osascript", ["-e", script])
+			// -128: the person chose Cancel.
+			let failure = r.status == 0 || r.err.contains("-128") ? nil : r.err.trimmingCharacters(in: .whitespacesAndNewlines)
+			Thread.sleep(forTimeInterval: 1)
+			DispatchQueue.main.async {
+				done(failure)
+				self.refresh()
+				self.checkService()
+			}
+		}
+	}
+
+	static func run(_ path: String, _ args: [String]) -> (status: Int32, out: String, err: String) {
+		let p = Process()
+		p.executableURL = URL(fileURLWithPath: path)
+		p.arguments = args
+		let out = Pipe(), err = Pipe()
+		p.standardOutput = out
+		p.standardError = err
+		guard (try? p.run()) != nil else { return (-1, "", "cannot run \(path)") }
+		let o = out.fileHandleForReading.readDataToEndOfFile()
+		let e = err.fileHandleForReading.readDataToEndOfFile()
+		p.waitUntilExit()
+		return (p.terminationStatus, String(decoding: o, as: UTF8.self), String(decoding: e, as: UTF8.self))
+	}
+
+	/// The program of a row of Now or Waiting: with all it connected to, if
+	/// it is in the log.
+	func program(for o: [String: Any]) -> Program {
+		let app = o["app"] as? String ?? "?"
+		return programs.first { $0.id == app } ?? Program(id: app, info: o, destinations: [])
 	}
 
 	func icon(_ path: String?) -> NSImage {
