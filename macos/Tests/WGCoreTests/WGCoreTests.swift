@@ -1,0 +1,218 @@
+import Darwin
+import Foundation
+import XCTest
+@testable import WGCore
+
+final class AddrTests: XCTestCase {
+	func testLAN() {
+		XCTAssertTrue(Addr.isLAN(family: AF_INET, bytes: [192, 168, 0, 51]))
+		XCTAssertTrue(Addr.isLAN(family: AF_INET, bytes: [10, 1, 2, 3]))
+		XCTAssertTrue(Addr.isLAN(family: AF_INET, bytes: [172, 31, 0, 1]))
+		XCTAssertFalse(Addr.isLAN(family: AF_INET, bytes: [172, 32, 0, 1]))
+		XCTAssertFalse(Addr.isLAN(family: AF_INET, bytes: [17, 253, 144, 10]))
+		XCTAssertTrue(Addr.isLAN(family: AF_INET6, bytes: [0xfe, 0x80] + [UInt8](repeating: 0, count: 13) + [1]))
+		XCTAssertFalse(Addr.isLAN(family: AF_INET6, bytes: [0x26, 0x00] + [UInt8](repeating: 0, count: 13) + [1]))
+	}
+
+	func testMappedIPv4() {
+		let e = Endpoint(family: AF_INET6, bytes: [UInt8](repeating: 0, count: 10) + [0xff, 0xff, 192, 168, 0, 1], port: 80)
+		XCTAssertEqual(e.family, AF_INET)
+		XCTAssertEqual(e.ip, "192.168.0.1")
+	}
+
+	func testInternal() {
+		// fe80::aede:48ff:fe33:4455, the T2 chip's side of the iBridge link
+		let t2: [UInt8] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0xae, 0xde, 0x48, 0xff, 0xfe, 0x33, 0x44, 0x55]
+		XCTAssertTrue(Addr.isInternal(Endpoint(family: AF_INET6, bytes: t2, port: 49939)))
+		var other = t2
+		other[8] = 0x12
+		XCTAssertFalse(Addr.isInternal(Endpoint(family: AF_INET6, bytes: other, port: 1)))
+	}
+
+	func testLinkLocalScopeDropped() {
+		// fe80:4::aede:48ff:fe00:1122, as libproc gives it
+		let b: [UInt8] = [0xfe, 0x80, 0, 4, 0, 0, 0, 0, 0xae, 0xde, 0x48, 0xff, 0xfe, 0x00, 0x11, 0x22]
+		let e = Endpoint(family: AF_INET6, bytes: b, port: 49153)
+		XCTAssertEqual(e.ip, "fe80::aede:48ff:fe00:1122")
+		XCTAssertTrue(Addr.isInternal(e))
+	}
+
+	func testSockaddr() {
+		var sin = sockaddr_in()
+		sin.sin_family = sa_family_t(AF_INET)
+		sin.sin_port = UInt16(443).bigEndian
+		inet_pton(AF_INET, "17.253.144.10", &sin.sin_addr)
+		var ss = sockaddr_storage()
+		withUnsafeMutableBytes(of: &ss) { p in withUnsafeBytes(of: sin) { p.copyMemory(from: $0) } }
+		let e = Endpoint(ss)
+		XCTAssertEqual(e?.ip, "17.253.144.10")
+		XCTAssertEqual(e?.port, 443)
+	}
+}
+
+final class AppInfoTests: XCTestCase {
+	func testOutermostApp() {
+		let helper = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"
+		XCTAssertEqual(AppInfoResolver.outermostApp(helper), "/Applications/Google Chrome.app")
+		XCTAssertNil(AppInfoResolver.outermostApp("/usr/bin/curl"))
+	}
+
+	func testPlaces() {
+		XCTAssertTrue(AppInfoResolver.isApplicationsPath("/System/Applications/Mail.app"))
+		XCTAssertTrue(AppInfoResolver.isApplicationsPath("/Users/wai/Applications/Foo.app"))
+		XCTAssertFalse(AppInfoResolver.isApplicationsPath("/System/Library/CoreServices/PowerChime.app"))
+		XCTAssertTrue(AppInfoResolver.isSystemPath("/usr/sbin/mDNSResponder"))
+		XCTAssertFalse(AppInfoResolver.isSystemPath("/usr/local/bin/gh"))
+		XCTAssertFalse(AppInfoResolver.isSystemPath("/usr/bin/curl"))
+		XCTAssertTrue(AppInfoResolver.isXPCService(
+			"/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"))
+		XCTAssertFalse(AppInfoResolver.isXPCService("/usr/bin/curl"))
+		XCTAssertTrue(AppInfoResolver.looksLikeVersion("2.1.337"))
+		XCTAssertFalse(AppInfoResolver.looksLikeVersion("curl"))
+		XCTAssertFalse(AppInfoResolver.looksLikeVersion("7z"))
+	}
+
+	func testResolveSelf() {
+		let p = AppInfoResolver().resolve(pid: Int(getpid()), name: "xctest")
+		XCTAssertEqual(p.pid, Int(getpid()))
+		XCTAssertNotNil(p.exe)
+		XCTAssertEqual(p.uid, Int(getuid()))
+	}
+
+	func testCommandRunByAPersonIsApp() throws {
+		let task = Process()
+		task.executableURL = URL(fileURLWithPath: "/bin/sleep")
+		task.arguments = ["2"]
+		try task.run()
+		defer { task.terminate() }
+		let p = AppInfoResolver().resolve(pid: Int(task.processIdentifier), name: "sleep")
+		XCTAssertEqual(p.exe, "/bin/sleep")
+		XCTAssertEqual(p.kind, getuid() < 500 ? "system" : "app")
+		XCTAssertTrue(p.apple)
+	}
+
+	func testSystemProgramIsApple() {
+		let (_, apple) = AppInfoResolver.signature("/usr/bin/curl")
+		XCTAssertTrue(apple)
+	}
+
+	func testGoneProcess() {
+		let p = AppInfoResolver().resolve(pid: 999_999, name: "gone")
+		XCTAssertEqual(p.name, "gone")
+		XCTAssertEqual(p.kind, "unknown")
+		XCTAssertNil(p.exe)
+	}
+}
+
+final class SocketsTests: XCTestCase {
+	func testListenersAreListedOnceAndSaidWhatTheyAre() {
+		let ls = Sockets.listeners()
+		XCTAssertEqual(ls.count, Set(ls).count)
+		for l in ls where Addr.isInternal(l.local) { XCTAssertEqual(l.reach, "internal") }
+		for l in ls where l.proto == "udp" && Sockets.ephemeral.contains(l.local.port) { XCTAssertEqual(l.role, "client") }
+	}
+
+	func testAllSocketsIncludeOurOwn() throws {
+		let fd = socket(AF_INET, SOCK_DGRAM, 0)
+		defer { close(fd) }
+		let mine = Sockets.all().filter { $0.pid == Int(getpid()) && $0.proto == "udp" }
+		XCTAssertTrue(mine.contains { $0.status == "unbound" })
+	}
+}
+
+final class NoteTests: XCTestCase {
+	func testParseJapanese() {
+		let n = Note.parse("前置き\n名前：アクティベーション\n説明：本物の Mac であることを証明します。\n  ロックも扱います。", source: "Claude")
+		XCTAssertEqual(n?.plain, "アクティベーション")
+		XCTAssertEqual(n?.about, "本物の Mac であることを証明します。 ロックも扱います。")
+		XCTAssertEqual(n?.source, "Claude")
+	}
+
+	func testParseEnglishAndFreeText() {
+		XCTAssertEqual(Note.parse("Name: Wi-Fi\nAbout: Runs Wi-Fi.", source: "x")?.plain, "Wi-Fi")
+		let free = Note.parse("  just some words  ", source: "x")
+		XCTAssertNil(free?.plain)
+		XCTAssertEqual(free?.about, "just some words")
+		XCTAssertNil(Note.parse("  ", source: "x"))
+	}
+
+	func testSaveAndLoad() throws {
+		let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		let path = dir.appendingPathComponent("notes.json").path
+		try Notes(path: path).set("/usr/libexec/foo", Note(plain: "Foo", about: "Does foo.", source: "Claude"))
+		XCTAssertEqual(Notes(path: path).notes["/usr/libexec/foo"]?.about, "Does foo.")
+		try? FileManager.default.removeItem(at: dir)
+	}
+}
+
+final class ProgramsTests: XCTestCase {
+	func testKnownAndUnknown() {
+		XCTAssertEqual(Programs.about(exe: "/usr/libexec/mobileactivationd", name: "x")?.plainJa, "アクティベーション")
+		XCTAssertNotNil(Programs.about(exe: nil, name: "mDNSResponder"))
+		XCTAssertNil(Programs.about(exe: "/usr/libexec/corekdld", name: "corekdld"))
+	}
+
+	func testPlaces() {
+		let t2 = Endpoint(family: AF_INET6, bytes: [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0xae, 0xde, 0x48, 0xff, 0xfe, 0x33, 0x44, 0x55], port: 1)
+		XCTAssertEqual(Addr.place(local: nil, remote: t2), "internal")
+		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [127, 0, 0, 1], port: 1)), "local")
+		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [192, 168, 0, 1], port: 1)), "lan")
+		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [17, 253, 144, 10], port: 1)), "internet")
+	}
+
+	func testAskURL() {
+		let u = Ask.url(service: "claude", question: "a & b?")
+		XCTAssertEqual(u?.absoluteString, "https://claude.ai/new?q=a%20%26%20b%3F")
+		XCTAssertEqual(Ask.url(service: "Gemini", question: "x")?.absoluteString, "https://gemini.google.com/app")
+		XCTAssertNil(Ask.url(service: "nope", question: "x"))
+	}
+
+	func testQuestionAsksForTheForm() {
+		let q = Ask.question(program: ["name": "corekdld", "exe": "/usr/libexec/corekdld", "apple": true, "uid": 0],
+			records: [["host": "x", "port": 1, "proto": "tcp", "where": "internal", "count": 2]], listening: [], ja: true)
+		XCTAssertTrue(q.contains("名前："))
+		XCTAssertTrue(q.contains("Mac の内部の部品"))
+	}
+}
+
+final class StoreTests: XCTestCase {
+	func proc() -> ProcInfo {
+		ProcInfo(app: "com.apple.Safari", kind: "app", name: "Safari", nameJa: nil, bundle: "/Applications/Safari.app",
+			bundleID: "com.apple.Safari", exe: "/Applications/Safari.app/Contents/MacOS/Safari", team: nil, apple: true,
+			uid: 501, pid: 1, via: nil)
+	}
+
+	func testCounts() {
+		let s = Store(path: nil)
+		let r = Record(proc: proc(), dir: "out", proto: "tcp", host: nil, ip: "17.253.144.10", port: 443, lan: false)
+		s.add(r, now: 100)
+		s.add(r, now: 200)
+		XCTAssertEqual(s.records.count, 1)
+		let rec = s.records.values.first!
+		XCTAssertEqual(rec.count, 2)
+		XCTAssertEqual(rec.first, 100)
+		XCTAssertEqual(rec.last, 200)
+	}
+
+	func testSaveAndLoad() throws {
+		let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		let path = dir.appendingPathComponent("log.json").path
+		let s = Store(path: path)
+		s.add(Record(proc: proc(), dir: "out", proto: "tcp", host: "www.apple.com", ip: "17.253.144.10", port: 443, lan: false))
+		try s.save()
+		let again = Store(path: path)
+		XCTAssertEqual(again.records.count, 1)
+		XCTAssertEqual(again.records.values.first?.host, "www.apple.com")
+		XCTAssertEqual(again.records.values.first?.apple, true)
+		try? FileManager.default.removeItem(at: dir)
+	}
+
+	func testTrim() {
+		let s = Store(path: nil)
+		for i in 0..<(Store.maxRecords + 10) {
+			s.add(Record(proc: proc(), dir: "out", proto: "tcp", host: nil, ip: "10.0.0.1", port: i, lan: true), now: i)
+		}
+		XCTAssertEqual(s.records.count, Store.maxRecords)
+		XCTAssertNil(s.records.values.first { $0.port < 10 })
+	}
+}

@@ -1,0 +1,165 @@
+// What was seen: one record per program, direction, protocol, other end
+// (by name where known) and port, with how often and when. The same JSON as
+// the Linux version (daemon/store.c), so the screens read both alike.
+import Foundation
+
+public struct Record {
+	public var app: String
+	public var kind: String
+	public var name: String
+	public var nameJa: String?
+	public var bundle: String?
+	public var bundleID: String?
+	public var exe: String?
+	public var team: String?
+	public var apple = false
+	public var uid: Int?
+	public var dir: String   // "out" or "in"
+	public var proto: String // "tcp" or "udp"
+	public var host: String?
+	public var ip: String
+	public var port: Int
+	public var lan: Bool
+	public var place: String // "internet", "lan", "local" or "internal": Addr.place
+	public var count = 0
+	public var first = 0
+	public var last = 0
+	public var blocked = 0
+	public var lastBlocked = 0
+
+	public var key: String {
+		"\(app)|\(dir)|\(proto)|\(host.flatMap { $0.isEmpty ? nil : $0 } ?? ip)|\(port)"
+	}
+
+	public func json() -> [String: Any] {
+		var o: [String: Any] = ["app": app, "kind": kind, "name": name, "dir": dir, "proto": proto,
+			"ip": ip, "port": port, "lan": lan, "where": place, "count": count, "first": first, "last": last]
+		o["name_ja"] = nameJa
+		o["bundle"] = bundle
+		o["bundle_id"] = bundleID
+		o["icon"] = bundle
+		o["exe"] = exe
+		o["team"] = team
+		if apple { o["apple"] = true }
+		o["uid"] = uid
+		o["host"] = host
+		if blocked > 0 {
+			o["blocked"] = blocked
+			o["last_blocked"] = lastBlocked
+		}
+		return o
+	}
+
+	public init?(json o: [String: Any]) {
+		guard let app = o["app"] as? String, let dir = o["dir"] as? String, let proto = o["proto"] as? String,
+			let ip = o["ip"] as? String else { return nil }
+		self.app = app
+		self.dir = dir
+		self.proto = proto
+		self.ip = ip
+		kind = o["kind"] as? String ?? "unknown"
+		name = o["name"] as? String ?? app
+		nameJa = o["name_ja"] as? String
+		bundle = o["bundle"] as? String
+		bundleID = o["bundle_id"] as? String
+		exe = o["exe"] as? String
+		team = o["team"] as? String
+		apple = o["apple"] as? Bool ?? false
+		uid = o["uid"] as? Int
+		host = o["host"] as? String
+		port = o["port"] as? Int ?? 0
+		lan = o["lan"] as? Bool ?? false
+		place = o["where"] as? String ?? (lan ? "lan" : "internet")
+		count = o["count"] as? Int ?? 0
+		first = o["first"] as? Int ?? 0
+		last = o["last"] as? Int ?? 0
+		blocked = o["blocked"] as? Int ?? 0
+		lastBlocked = o["last_blocked"] as? Int ?? 0
+	}
+
+	public init(proc p: ProcInfo, dir: String, proto: String, host: String?, ip: String, port: Int, lan: Bool,
+		place: String? = nil) {
+		app = p.app
+		kind = p.kind
+		name = p.name
+		nameJa = p.nameJa
+		bundle = p.bundle
+		bundleID = p.bundleID
+		exe = p.exe
+		team = p.team
+		apple = p.apple
+		uid = p.uid
+		self.dir = dir
+		self.proto = proto
+		self.host = host
+		self.ip = ip
+		self.port = port
+		self.lan = lan
+		self.place = place ?? (lan ? "lan" : "internet")
+	}
+}
+
+public final class Store {
+	public static let maxRecords = 5000
+
+	public private(set) var records: [String: Record] = [:]
+	public private(set) var generation = 0
+	private let path: String?
+	private var saved = 0
+
+	/// path: the JSON file to keep it in, or nil to keep it in memory only.
+	public init(path: String?) {
+		self.path = path
+		guard let path, let data = FileManager.default.contents(atPath: path),
+			let a = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+		for o in a {
+			if let r = Record(json: o) { records[r.key] = r }
+		}
+		saved = generation
+	}
+
+	public func add(_ r: Record, blocked: Bool = false, now: Int = Int(Date().timeIntervalSince1970)) {
+		var rec = records[r.key] ?? {
+			var n = r
+			n.first = now
+			return n
+		}()
+		rec.ip = r.ip
+		if blocked {
+			rec.blocked += 1
+			rec.lastBlocked = now
+		} else {
+			rec.count += 1
+			rec.last = now
+		}
+		records[rec.key] = rec
+		trim()
+		generation += 1
+	}
+
+	public func clear() {
+		records.removeAll()
+		generation += 1
+	}
+
+	public func json() -> [[String: Any]] {
+		records.values.sorted { $0.last > $1.last }.map { $0.json() }
+	}
+
+	/// Writes the file if anything changed since the last time.
+	public func save() throws {
+		guard let path, saved != generation else { return }
+		let data = try JSONSerialization.data(withJSONObject: json(), options: [.sortedKeys])
+		try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent,
+			withIntermediateDirectories: true)
+		try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+		saved = generation
+	}
+
+	/// Keeps the newest records when there are too many.
+	private func trim() {
+		guard records.count > Self.maxRecords else { return }
+		let old = records.values.sorted { max($0.last, $0.lastBlocked) < max($1.last, $1.lastBlocked) }
+		for r in old.prefix(records.count - Self.maxRecords) { records[r.key] = nil }
+	}
+}
