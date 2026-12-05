@@ -494,6 +494,8 @@ final class InboundTests: XCTestCase {
 		XCTAssertEqual(p["5353/udp"], "lan")
 		XCTAssertEqual(p["8000/tcp"], "none")
 		XCTAssertNil(p["68/udp"], "DHCP's answers always pass")
+		XCTAssertNil(r.ports([Waiting(app: "/usr/libexec/bootpd", proto: "udp", port: 67)])["67/udp"],
+			"the virtual machines' DHCP too")
 	}
 
 	func testForAWhile() {

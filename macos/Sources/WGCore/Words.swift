@@ -46,7 +46,7 @@ public enum Words {
 			return T("anyone", "誰でも")
 		case "lan": return T("the LAN only", "LAN 内だけ")
 		case "none": return T("no one", "受け付けない")
-		case "always": return T("always (the network's setup)", "常に（ネットワークの設定用）")
+		case "always": return T("always (DHCP: the network's addresses)", "常に（DHCP：ネットワークのアドレス配り）")
 		default: return T("not managed", "管理していない")
 		}
 	}

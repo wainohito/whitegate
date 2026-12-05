@@ -46,9 +46,12 @@ public struct Waiting: Hashable, Sendable {
 
 public final class Inbound {
 	public static let choices = ["any", "lan", "none"]
-	/// Never refused: the DHCP client's answers (68, and 546 for IPv6) come
-	/// before this Mac knows its network. Refusing them cuts it off.
-	public static let alwaysOpen: Set<String> = ["68/udp", "546/udp"]
+	/// Never refused: DHCP. Its client's answers (68, and 546 for IPv6) come
+	/// before this Mac knows its network: refusing them cuts it off. Its
+	/// servers (67, 547: bootpd, dhcp6d) run only while macOS shares its
+	/// network, with virtual machines or Internet Sharing, and give them
+	/// their addresses: refusing them cuts those off.
+	public static let alwaysOpen: Set<String> = ["67/udp", "68/udp", "546/udp", "547/udp"]
 
 	public private(set) var on = false
 	public private(set) var services: [String: ServiceRule] = [:]

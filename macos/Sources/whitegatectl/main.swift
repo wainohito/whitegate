@@ -99,7 +99,10 @@ func program(_ c: Client, _ word: String) throws -> (app: String, info: [String:
 
 /// The service meant, among those waiting and those with a rule: its record key.
 func service(_ c: Client, _ word: String) throws -> String {
-	let ls = (try c.call("GetListeners") as? [[String: Any]] ?? []).filter { $0["accept"] != nil }
+	// Services others could reach (as the daemon's rules see them), managed or not.
+	let ls = (try c.call("GetListeners") as? [[String: Any]] ?? []).filter {
+		$0["role"] as? String == "service" && ["any", "network", "vm"].contains($0["reach"] as? String ?? "")
+	}
 	var apps = Set(matches(ls, word).compactMap { $0["app"] as? String })
 	if apps.isEmpty {
 		let rules = (try c.call("GetInbound") as? [String: Any])?["services"] as? [String: Any] ?? [:]
