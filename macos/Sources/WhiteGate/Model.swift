@@ -79,12 +79,16 @@ final class Model: ObservableObject {
 	func refreshStatus() {
 		let path = socketPath
 		DispatchQueue.global(qos: .utility).async {
-			let result = Result { try Client(path: path).call("GetStatus") as? [String: Any] ?? [:] }
+			let result = Result { () throws -> ([String: Any], [String: Any]) in
+				let c = try Client(path: path)
+				return (try c.call("GetStatus") as? [String: Any] ?? [:], (try? c.call("GetInbound") as? [String: Any]) ?? [:])
+			}
 			DispatchQueue.main.async {
 				switch result {
-				case .success(let s):
+				case .success(let (s, inbound)):
 					self.problem = nil
 					self.status = s
+					self.inbound = inbound
 				case .failure(let e):
 					self.problem = "\(e)"
 				}

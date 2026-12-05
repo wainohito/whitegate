@@ -1,3 +1,12 @@
+whitegate (0.2.1) trixie; urgency=medium
+
+  * Linux 版の変更はなし（macOS 版 WhiteGate Lite の修正にあわせて版を上げる）。
+  * WhiteGate Lite：外からの受け付けを管理しているときに、画面の上の帯、
+    「外からの受け付け」の説明、メニューバーのメニューが「記録だけ・何も止めない」
+    と表示していたのを直す。最後に開いていたタブを覚える。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Sun, 06 Dec 2026 00:29:00 +0900
+
 whitegate (0.2.0) trixie; urgency=medium
 
   * WhiteGate のアイコン（W と G を重ねた緑の盾）を加える。画面、メニューの

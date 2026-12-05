@@ -20,7 +20,8 @@ struct MenuBarMenu: View {
 
 	var body: some View {
 		if model.problem == nil {
-			Text(T("Recording (stops nothing)", "記録中（何も止めません）"))
+			Text(model.inboundOn ? T("Recording; deciding who may connect from outside", "記録中・外からの受け付けを管理中")
+				: T("Recording (stops nothing)", "記録中（何も止めません）"))
 			Text(T("\(model.status["flows"] as? Int ?? 0) connections open now", "いまの通信 \(model.status["flows"] as? Int ?? 0) 件"))
 		} else if model.service == "stopped" {
 			Text(T("The service is off: nothing is recorded", "サービスを止めています（記録していません）"))

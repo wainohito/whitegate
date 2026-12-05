@@ -8,7 +8,7 @@ import Darwin
 import Foundation
 import WGCore
 
-let version = "0.2.0-macos"
+let version = "0.2.1-macos"
 // Options, for trying it out without root (it then sees only your own flows):
 //   whitegated --user --state /tmp/wg --socket /tmp/wg/whitegate.sock
 var stateDir = "/Library/Application Support/WhiteGate"

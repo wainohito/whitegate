@@ -1,6 +1,6 @@
 // WhiteGate Lite, the light version for macOS, the window: what programs
 // connected where, what is open now, what waits for connections
-// (docs/macos-lite.md, L1). It reads from whitegated; it stops nothing.
+// (docs/macos-lite.md). It reads from whitegated, and asks it to change things.
 import SwiftUI
 import WGCore
 
@@ -36,7 +36,8 @@ struct WhiteGateApp: App {
 
 struct ContentView: View {
 	@EnvironmentObject var model: Model
-	@State private var tab = "apps"
+	/// The tab last open, kept for next time (open … --args -tab listening also chooses it).
+	@AppStorage("tab") private var tab = "apps"
 
 	var body: some View {
 		VStack(spacing: 0) {
@@ -63,6 +64,10 @@ struct ContentView: View {
 		// Dock. Closed: only the state, for the menu bar, and not in the Dock.
 		.onAppear {
 			model.windowOpen = true
+			// open … --args -focus com.apple.weather: that program, as a notification would.
+			if let app = UserDefaults.standard.string(forKey: "focus"), model.focus == nil {
+				model.focus = (app, UserDefaults.standard.string(forKey: "focusKind") ?? "app")
+			}
 			model.refresh()
 			NSApp.setActivationPolicy(.regular)
 		}
@@ -106,12 +111,20 @@ struct StatusBar: View {
 					}
 				}
 			} else {
-				Image(systemName: "eye.circle.fill").foregroundStyle(.blue).font(.title2)
+				Image(systemName: model.inboundOn ? "lock.shield.fill" : "eye.circle.fill")
+					.foregroundStyle(model.inboundOn ? .green : .blue).font(.title2)
 				VStack(alignment: .leading, spacing: 2) {
-					Text(T("Recording only", "記録だけ")).bold()
-					Text(T("This version notes which program connects where. It stops nothing.",
-						"この版は、どのプログラムがどこと通信したかを記録します。何も止めません。"))
-						.font(.caption).foregroundStyle(.secondary)
+					if model.inboundOn {
+						Text(T("Recording, and deciding who may connect from outside", "記録と、外からの受け付けの管理")).bold()
+						Text(T("It notes which program connects where, and lets others reach only the services you allow. Outgoing connections are not stopped.",
+							"どのプログラムがどこと通信したかを記録し、外からは許可したサービスにだけ接続させます。外への通信は止めません。"))
+							.font(.caption).foregroundStyle(.secondary)
+					} else {
+						Text(T("Recording only", "記録だけ")).bold()
+						Text(T("This version notes which program connects where. It stops nothing.",
+							"この版は、どのプログラムがどこと通信したかを記録します。何も止めません。"))
+							.font(.caption).foregroundStyle(.secondary)
+					}
 					if model.status["only_yours"] as? Bool == true {
 						Text(T("You are not an administrator: only the programs you run are shown, not macOS's nor other people's.",
 							"管理者ではないので、あなたが動かしているプログラムの通信だけを表示しています（OS やほかの人の分は出ません）。"))

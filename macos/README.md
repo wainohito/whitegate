@@ -11,6 +11,10 @@ macOS 版の WhiteGate の軽量版 **WhiteGate Lite** です。Network Extensio
 - 新しいアプリがはじめて通信したとき、新しいサービスが待ち受けを始めたときに知らせる。
 - 分からないプログラムを AI に聞き、その答えを覚えておく。
 
+![WhiteGate Lite の「アプリ」のタブ](../docs/images/macos-apps.png)
+
+![「外からの受け付け」のタブ](../docs/images/macos-services.png)
+
 外への通信を止める機能（ホワイトリスト）はありません。それは Network Extension を使う版で扱う予定です。
 要件は [docs/macos-lite.md](../docs/macos-lite.md) を見てください。
 
@@ -95,6 +99,10 @@ can), lists the services waiting for connections and decides, for each, who may 
 the LAN only, no one, or anyone for an hour; at first nothing is refused). It tells you when an
 app connects for the first time, and lets you ask an AI what a program is. It does not block
 outgoing connections.
+
+![WhiteGate Lite's Apps tab](../docs/images/en/macos-apps.png)
+
+![The Waiting for connections tab](../docs/images/en/macos-services.png)
 
 ## Install
 

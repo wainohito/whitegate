@@ -138,7 +138,12 @@ struct ListeningView: View {
 			table(rows("client"), selection: $clients)
 				.frame(maxHeight: 180)
 			VStack(alignment: .leading, spacing: 3) {
-				Text(Words.reachNote(firewallOn: firewallOn))
+				if model.inboundOn {
+					Text(T("0.0.0.0 and :: wait on all of this Mac's addresses. WhiteGate decides who may connect to them (Accepts); connections from this Mac itself always pass.",
+						"0.0.0.0 と :: は、この Mac のすべてのアドレスで待つという意味です。誰が接続できるかは、WhiteGate が「受け付け」の欄のとおりに決めています。この Mac の中からの接続は、いつも通します。"))
+				} else {
+					Text(Words.reachNote(firewallOn: firewallOn))
+				}
 				if internalCount > 0 {
 					Text(T("Left out: \(internalCount) waiting only for the T2 chip inside this Mac (whitegatectl sockets shows them).",
 						"内部の T2 チップとの連絡用の待ち受け \(internalCount) 件は、外からは届かないので除いています（whitegatectl sockets で見られます）。"))
