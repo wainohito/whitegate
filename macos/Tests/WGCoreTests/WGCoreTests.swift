@@ -1,5 +1,8 @@
 import Darwin
 import Foundation
+import CNames
+import CommonCrypto
+import CryptoKit
 import XCTest
 @testable import WGCore
 
@@ -211,6 +214,17 @@ final class ProgramsTests: XCTestCase {
 		XCTAssertTrue(s.records.isEmpty)
 	}
 
+	func testAppsSeen() {
+		let s = Store(path: nil)
+		let p = ProcInfo(app: "a", kind: "app", name: "a", nameJa: nil, bundle: nil, bundleID: nil,
+			exe: nil, team: nil, apple: false, uid: 501, pid: 1, via: nil)
+		XCTAssertFalse(s.apps.contains("a"))
+		s.add(Record(proc: p, dir: "out", proto: "tcp", host: "x.example", ip: "192.0.2.1", port: 443, lan: false), now: 100)
+		XCTAssertTrue(s.apps.contains("a"))
+		s.clear(before: 200)
+		XCTAssertFalse(s.apps.contains("a"), "cleared: new again to the daemon (the app remembers whom it told)")
+	}
+
 	func testNameRecord() {
 		let s = Store(path: nil)
 		let p = ProcInfo(app: "com.apple.Safari", kind: "app", name: "Safari", nameJa: nil, bundle: nil, bundleID: nil,
@@ -300,5 +314,137 @@ final class StoreTests: XCTestCase {
 		}
 		XCTAssertEqual(s.records.count, Store.maxRecords)
 		XCTAssertNil(s.records.values.first { $0.port < 10 })
+	}
+}
+
+/// The keys of QUIC's Initial packets, against the examples of RFC 9001 (v1)
+/// and RFC 9369 (v2), appendix A.
+final class QUICTests: XCTestCase {
+	func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.joined() }
+
+	func keys(_ version: UInt32) -> (String, String, String) {
+		let dcid: [UInt8] = [0x83, 0x94, 0xc8, 0xf0, 0x3e, 0x51, 0x57, 0x08]
+		var key = [UInt8](repeating: 0, count: 16), iv = [UInt8](repeating: 0, count: 12), hp = [UInt8](repeating: 0, count: 16)
+		XCTAssertEqual(wg_names_quic_keys(version, dcid, Int32(dcid.count), &key, &iv, &hp), 1)
+		return (hex(key), hex(iv), hex(hp))
+	}
+
+	func testVersion1() {
+		let (key, iv, hp) = keys(1)
+		XCTAssertEqual(key, "1f369613dd76d5467730efcbe3b1a22d")
+		XCTAssertEqual(iv, "fa044b2f42a3fd3b46fb255c")
+		XCTAssertEqual(hp, "9f50449e04a0e810283a1e9933adedd2")
+	}
+
+	func testVersion2() {
+		let (key, iv, hp) = keys(0x6b3343cf)
+		XCTAssertEqual(key, "8b1a0bc121284290a29e0971b5cd045d")
+		XCTAssertEqual(iv, "91f73e2351d8fa91660e909f")
+		XCTAssertEqual(hp, "45b95e15235d6f45a6b19cbcb0294ba9")
+	}
+
+	func testUnknownVersion() {
+		var key = [UInt8](repeating: 0, count: 16), iv = [UInt8](repeating: 0, count: 12), hp = [UInt8](repeating: 0, count: 16)
+		XCTAssertEqual(wg_names_quic_keys(0xff00001d, [1, 2, 3, 4], 4, &key, &iv, &hp), 0)
+	}
+}
+
+/// Client Initial packets made here (encrypted as a QUIC client does), read
+/// back as from the network.
+final class QUICPacketTests: XCTestCase {
+	let dcid: [UInt8] = [0x83, 0x94, 0xc8, 0xf0, 0x3e, 0x51, 0x57, 0x08]
+
+	/// A ClientHello naming the server, made long with a padding extension.
+	func clientHello(_ name: String, padding: Int) -> [UInt8] {
+		let n = Array(name.utf8)
+		var ext: [UInt8] = [0x00, 0x15] // a padding extension first
+		ext.append(contentsOf: be16(padding))
+		ext.append(contentsOf: [UInt8](repeating: 0, count: padding))
+		ext.append(contentsOf: [0x00, 0x00]) // server_name
+		ext.append(contentsOf: be16(n.count + 5))
+		ext.append(contentsOf: be16(n.count + 3))
+		ext.append(0)
+		ext.append(contentsOf: be16(n.count))
+		ext.append(contentsOf: n)
+		var body: [UInt8] = [0x03, 0x03]
+		body.append(contentsOf: [UInt8](repeating: 7, count: 32)) // random
+		body.append(0) // no session ID
+		body.append(contentsOf: [0x00, 0x02, 0x13, 0x01, 0x01, 0x00]) // one cipher suite, no compression
+		body.append(contentsOf: be16(ext.count))
+		body.append(contentsOf: ext)
+		var hello: [UInt8] = [0x01, 0]
+		hello.append(contentsOf: be16(body.count))
+		hello.append(contentsOf: body)
+		return hello
+	}
+
+	func be16(_ v: Int) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xff)] }
+	func varint(_ v: Int) -> [UInt8] { v < 64 ? [UInt8(v)] : [0x40 | UInt8(v >> 8), UInt8(v & 0xff)] }
+
+	func ecb(_ key: [UInt8], _ block: [UInt8]) -> [UInt8] {
+		var out = [UInt8](repeating: 0, count: 16), moved = 0
+		_ = CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionECBMode), key, 16, nil, block, 16, &out, 16, &moved)
+		return out
+	}
+
+	/// One Initial packet carrying the CRYPTO frames given (offset, data), padded to 1200.
+	func initial(_ frames: [(Int, [UInt8])], pn: UInt8) throws -> [UInt8] {
+		var key = [UInt8](repeating: 0, count: 16), iv = [UInt8](repeating: 0, count: 12), hp = [UInt8](repeating: 0, count: 16)
+		XCTAssertEqual(wg_names_quic_keys(1, dcid, Int32(dcid.count), &key, &iv, &hp), 1)
+		var payload: [UInt8] = []
+		for (off, data) in frames {
+			payload.append(0x06)
+			payload.append(contentsOf: varint(off))
+			payload.append(contentsOf: varint(data.count))
+			payload.append(contentsOf: data)
+		}
+		var header: [UInt8] = [0xc0, 0, 0, 0, 1, UInt8(dcid.count)]
+		header.append(contentsOf: dcid)
+		header.append(contentsOf: [0, 0]) // no source ID, no token
+		let total = 1200 - header.count - 2 - 1 - 16 // length (2), packet number (1), tag
+		payload += [UInt8](repeating: 0, count: max(0, total - payload.count)) // PADDING frames
+		let length = 1 + payload.count + 16
+		header.append(contentsOf: [0x40 | UInt8(length >> 8), UInt8(length & 0xff), pn])
+		var nonce = iv
+		nonce[11] ^= pn
+		let box = try AES.GCM.seal(payload, using: SymmetricKey(data: key), nonce: AES.GCM.Nonce(data: nonce), authenticating: header)
+		var packet = header
+		packet.append(contentsOf: box.ciphertext)
+		packet.append(contentsOf: box.tag)
+		let pnOff = header.count - 1
+		let mask = ecb(hp, Array(packet[(pnOff + 4)..<(pnOff + 20)]))
+		packet[0] ^= mask[0] & 0x0f
+		packet[pnOff] ^= mask[1]
+		return packet
+	}
+
+	func read(_ a: [UInt8], _ b: [UInt8]? = nil) -> String? {
+		var out = [CChar](repeating: 0, count: 256)
+		let ok: Int32
+		if let b {
+			ok = wg_names_test_quic(a, Int32(a.count), b, Int32(b.count), &out)
+		} else {
+			ok = wg_names_test_quic(a, Int32(a.count), nil, 0, &out)
+		}
+		return ok == 1 ? String(cString: out) : nil
+	}
+
+	func testOnePacket() throws {
+		let hello = clientHello("www.example.com", padding: 100)
+		XCTAssertEqual(read(try initial([(0, hello)], pn: 0)), "www.example.com")
+	}
+
+	/// As Chrome: a ClientHello too long for one packet, its pieces out of order.
+	func testTwoPacketsOutOfOrder() throws {
+		let hello = clientHello("www.youtube.com", padding: 1500)
+		let a = Array(hello[0..<600]), b = Array(hello[600..<1100]), c = Array(hello[1100...])
+		let first = try initial([(600, b), (0, a)], pn: 0)
+		let second = try initial([(1100, c)], pn: 1)
+		XCTAssertNil(read(first), "the name is in the second packet")
+		XCTAssertEqual(read(first, second), "www.youtube.com")
+	}
+
+	func testNotQUIC() {
+		XCTAssertNil(read([UInt8](repeating: 0x55, count: 1250)))
 	}
 }

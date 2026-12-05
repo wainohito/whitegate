@@ -10,6 +10,7 @@ struct WhiteGateApp: App {
 	// model changes (every 3 seconds), and with it the menu bar, losing the
 	// items macOS adds to the Window menu. Only the views watch the model.
 	private let model = Model.shared
+	@NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
 	var body: some Scene {
 		Window("WhiteGate Lite", id: "main") {
@@ -23,13 +24,19 @@ struct WhiteGateApp: App {
 			SettingsView()
 				.environmentObject(model)
 		}
+
+		MenuBarExtra {
+			MenuBarMenu()
+				.environmentObject(model)
+		} label: {
+			MenuBarLabel(model: model)
+		}
 	}
 }
 
 struct ContentView: View {
 	@EnvironmentObject var model: Model
 	@State private var tab = "apps"
-	private let timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
 	var body: some View {
 		VStack(spacing: 0) {
@@ -43,8 +50,21 @@ struct ContentView: View {
 			}
 			.padding(.top, 8)
 		}
-		.onAppear { model.refresh() }
-		.onReceive(timer) { _ in model.refresh() }
+		.onChange(of: model.focus?.app) { _, app in
+			guard app != nil, let kind = model.focus?.kind else { return }
+			tab = kind == "app" ? "apps" : "system"
+		}
+		// While the window is open: everything, every 3 seconds, and in the
+		// Dock. Closed: only the state, for the menu bar, and not in the Dock.
+		.onAppear {
+			model.windowOpen = true
+			model.refresh()
+			NSApp.setActivationPolicy(.regular)
+		}
+		.onDisappear {
+			model.windowOpen = false
+			NSApp.setActivationPolicy(.accessory)
+		}
 	}
 }
 

@@ -42,6 +42,17 @@ struct ProgramsView: View {
 			}
 			.frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
 		}
+		.onAppear(perform: showFocus)
+		.onChange(of: model.focus?.app) { _, _ in showFocus() }
+		.onChange(of: model.programs.count) { _, _ in showFocus() }
+	}
+
+	/// The program a notification was about, once it is in the list.
+	func showFocus() {
+		guard let f = model.focus, programs.contains(where: { $0.id == f.app }) else { return }
+		search = ""
+		selection = f.app
+		model.focus = nil
 	}
 }
 

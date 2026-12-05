@@ -79,6 +79,10 @@ final class Daemon {
 	var readers: [String: OpaquePointer] = [:] // interface: what reads names on it (CNames)
 	var readerErrors: [String: String] = [:]
 	let ptrQueue = DispatchQueue(label: "org.whitegate.ptr", qos: .utility)
+	/// Programs seen for the first time (no records before), newest last,
+	/// numbered: the app asks for those after the last it has (GetNews).
+	var news: [[String: Any]] = []
+	var newsSeq = 0
 	var ptrAsked: Set<String> = []
 	var collecting = "NetworkStatistics"
 	var timers: [DispatchSourceTimer] = []
@@ -151,8 +155,8 @@ final class Daemon {
 				let e = n.pointee
 				let bytes = withUnsafeBytes(of: e.addr) { Array($0.prefix(e.family == AF_INET ? 4 : 16)) }
 				let ip = Endpoint(family: e.family, bytes: bytes, port: 0).ip
-				d.names.note(ip: ip, name: cString(e.name), from: e.kind == Int32(WG_NAME_SNI) ? "sni" : "dns",
-					lport: e.kind == Int32(WG_NAME_SNI) ? Int(e.lport) : nil)
+				let from = e.kind == Int32(WG_NAME_QUIC) ? "quic" : e.kind == Int32(WG_NAME_SNI) ? "sni" : "dns"
+				d.names.note(ip: ip, name: cString(e.name), from: from, lport: from == "dns" ? nil : Int(e.lport))
 			}, ctx, &err, Int32(err.count)) {
 				readers[ifname] = r
 				readerErrors[ifname] = nil
@@ -203,7 +207,16 @@ final class Daemon {
 				place: place)
 			rec.hostFrom = h?.from
 			rec.known = Known.of(ip: r.ip, host: h?.name, port: port, dnsServers: dnsServers)
+			let first = !store.apps.contains(rec.app)
 			store.add(rec)
+			if first {
+				newsSeq += 1
+				var o = rec.json()
+				o["seq"] = newsSeq
+				o["time"] = Int(Date().timeIntervalSince1970)
+				news.append(o)
+				if news.count > 100 { news.removeFirst(news.count - 100) }
+			}
 			f.key = rec.key
 			f.named = rec.host != nil || rec.known != nil
 			if !f.named, f.dir == "out", place == "internet" || place == "lan" { askReverse(r.ip) }
@@ -348,6 +361,13 @@ final class Daemon {
 				o["status"] = s.status
 				return o
 			}
+		case "GetNews":
+			// GetNews(after): the programs seen for the first time since
+			// number after, and the newest number; "since": when this
+			// whitegated started (the numbers start again with it).
+			let after = args.first as? Int ?? 0
+			return ["seq": newsSeq, "since": started,
+				"news": news.filter { ($0["seq"] as? Int ?? 0) > after && mine($0["uid"] as? Int) }.map(describe)] as [String: Any]
 		case "GetNotes":
 			return notes.notes.mapValues { $0.json() }
 		case "SetNote":

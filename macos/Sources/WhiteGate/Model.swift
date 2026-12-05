@@ -37,6 +37,62 @@ struct Row: Identifiable {
 final class Model: ObservableObject {
 	static let shared = Model()
 
+	/// Whether the main window is open: then everything is fetched every 3
+	/// seconds; else only the state, every 9, for the menu bar.
+	var windowOpen = false
+	/// A program to show (from a notification): its app and kind.
+	@Published var focus: (app: String, kind: String)?
+	/// Opens the main window (set by the menu bar's label, which is always there).
+	var openMain: (() -> Void)?
+	private var ticks = 0
+	private var ticker: Timer?
+
+	init() {
+		ticker = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+			MainActor.assumeIsolated { self?.tick() }
+		}
+		refreshStatus()
+	}
+
+	func tick() {
+		ticks += 1
+		pollNews()
+		if windowOpen {
+			refresh()
+		} else if ticks % 3 == 0 {
+			refreshStatus()
+		}
+	}
+
+	/// Programs that connected for the first time, for the notifications.
+	func pollNews() {
+		guard problem == nil, let since = status["since"] as? Int else { return }
+		let path = socketPath
+		let after = Notifier.shared.after(since: since)
+		DispatchQueue.global(qos: .utility).async {
+			guard let r = try? Client(path: path).call("GetNews", [after]) as? [String: Any] else { return }
+			DispatchQueue.main.async { Notifier.shared.receive(r) }
+		}
+	}
+
+	/// The state alone (GetStatus), for the menu bar.
+	func refreshStatus() {
+		let path = socketPath
+		DispatchQueue.global(qos: .utility).async {
+			let result = Result { try Client(path: path).call("GetStatus") as? [String: Any] ?? [:] }
+			DispatchQueue.main.async {
+				switch result {
+				case .success(let s):
+					self.problem = nil
+					self.status = s
+				case .failure(let e):
+					self.problem = "\(e)"
+				}
+				self.checkService()
+			}
+		}
+	}
+
 	@Published var status: [String: Any] = [:]
 	@Published var programs: [Program] = []
 	@Published var connections: [Row] = []

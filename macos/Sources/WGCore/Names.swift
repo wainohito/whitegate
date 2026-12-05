@@ -6,7 +6,7 @@ import Foundation
 
 public struct HostName: Equatable, Sendable {
 	public var name: String
-	public var from: String // "dns", "sni" or "ptr" (a reverse lookup)
+	public var from: String // "dns", "sni" (TLS), "quic" or "ptr" (a reverse lookup)
 	public var seen: Int
 }
 

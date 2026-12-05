@@ -116,6 +116,8 @@ public final class Store {
 	public static let maxRecords = 5000
 
 	public private(set) var records: [String: Record] = [:]
+	/// The programs that have records (Record.app).
+	public private(set) var apps: Set<String> = []
 	public private(set) var generation = 0
 	private let path: String?
 	private var saved = 0
@@ -128,6 +130,7 @@ public final class Store {
 		for o in a {
 			if let r = Record(json: o) { records[r.key] = r }
 		}
+		apps = Set(records.values.map(\.app))
 		saved = generation
 	}
 
@@ -146,6 +149,7 @@ public final class Store {
 			rec.last = now
 		}
 		records[rec.key] = rec
+		apps.insert(rec.app)
 		trim()
 		generation += 1
 	}
@@ -190,6 +194,7 @@ public final class Store {
 		} else {
 			records.removeAll()
 		}
+		apps = Set(records.values.map(\.app))
 		generation += 1
 		return n - records.count
 	}
@@ -213,5 +218,6 @@ public final class Store {
 		guard records.count > Self.maxRecords else { return }
 		let old = records.values.sorted { max($0.last, $0.lastBlocked) < max($1.last, $1.lastBlocked) }
 		for r in old.prefix(records.count - Self.maxRecords) { records[r.key] = nil }
+		apps = Set(records.values.map(\.app))
 	}
 }

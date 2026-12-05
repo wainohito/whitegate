@@ -66,7 +66,8 @@ whitegatectl（Swift の CLI、同じソケットにつなぐ）
    OpenDNS、AdGuard。443・853 番なら「暗号化 DNS」）、Apple のプライバシー中継（行き先は隠されている）。
 4. どれでも分からないときだけ逆引き（PTR）。CDN の名前になりやすいので「（逆引き）」と添え、
    記録は IP ごとのままにする。
-5. 後で：QUIC の最初のパケット（Initial）からサイト名。
+5. QUIC の最初のパケット（Initial）からサイト名（v1・v2。2 つのパケットに分かれた ClientHello もつなぐ）。
+   2026-12-05：入れ替え後のインターネットへの記録 97 件すべてに名前（DNS 63、QUIC 27、TLS 7）。
 
 - 名前はメモリにだけ置く（最大 5 万件）。記録には `host`、`host_from`（dns・sni・ptr）、`known` を入れる。
 - 読むのは、動いていて link-local 以外のアドレスを持つインターフェース（仮想マシン用は除く）。10 秒ごとに見直す。
@@ -148,8 +149,8 @@ macOS のプログラムの名前（mobileactivationd、remoted…）からは�
 
 | 段階 | 内容 |
 |---|---|
-| L1 | whitegated の骨組み、通信の収集、アプリの特定、log.json、画面の「アプリ」「OS」「いまの通信」 |
-| L2 | DNS からホスト名、メニューバー、新しいアプリの通知、AI に聞く |
+| L1 | whitegated の骨組み、通信の収集、アプリの特定、log.json、画面の「アプリ」「OS」「いまの通信」（済み） |
+| L2 | DNS・TLS・QUIC からホスト名、メニューバー、新しいアプリの通知、AI に聞く、設定画面（済み） |
 | L3 | 外からの受け付け（一覧、標準ファイアウォール、pf で LAN 内だけ・時間限定）、whitegatectl |
 | L4 | `.pkg` とアンインストール、README、GitHub Actions でのビルド |
 | 後で | 広告・追跡のブロック（hosts か、ローカルの DNS 転送）、Network Extension 版への移行 |

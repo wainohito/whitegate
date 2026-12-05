@@ -24,6 +24,6 @@ let package = Package(
 		.executableTarget(name: "whitegatectl", dependencies: ["WGCore"], path: "Sources/whitegatectl"),
 		// The window (SwiftUI); `make app` puts it in "WhiteGate Lite.app".
 		.executableTarget(name: "WhiteGate", dependencies: ["WGCore"], path: "Sources/WhiteGate"),
-		.testTarget(name: "WGCoreTests", dependencies: ["WGCore"], path: "Tests/WGCoreTests"),
+		.testTarget(name: "WGCoreTests", dependencies: ["WGCore", "CNames"], path: "Tests/WGCoreTests"),
 	]
 )

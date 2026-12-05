@@ -9,6 +9,10 @@ struct SettingsView: View {
 	@State private var serviceSaid: String?
 	@State private var clearSaid: String?
 	@State private var working = false
+	@State private var atLogin = LoginItem.on
+	@State private var loginSaid: String?
+	@AppStorage(Notifier.appsKey) private var notifyApps = true
+	@AppStorage(Notifier.systemKey) private var notifySystem = false
 
 	var running: Bool { model.service == "running" }
 	var admin: Bool { model.status["only_yours"] as? Bool != true }
@@ -42,6 +46,33 @@ struct SettingsView: View {
 				}
 			}
 
+			Section(T("Menu bar", "メニューバー")) {
+				Toggle(T("Open at login, in the menu bar", "ログイン時に開いて、メニューバーに置く"), isOn: $atLogin)
+					.onChange(of: atLogin) { _, on in
+						guard on != LoginItem.on else { return }
+						loginSaid = LoginItem.set(on)
+						atLogin = LoginItem.on
+					}
+				Text(T("The window can be closed: WhiteGate Lite stays in the menu bar. Quit it from its menu there.",
+					"ウインドウを閉じても、メニューバーに残ります。終了するときは、メニューバーのメニューから選びます。"))
+					.font(.caption).foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+				if let loginSaid {
+					Text(loginSaid).font(.caption).foregroundStyle(.red)
+				}
+			}
+
+			Section(T("Notifications", "通知")) {
+				Toggle(T("Tell me when an app connects for the first time", "新しいアプリがはじめて通信したら知らせる"), isOn: $notifyApps)
+					.onChange(of: notifyApps) { _, on in if on { Notifier.shared.askPermission() } }
+				Toggle(T("Also macOS's programs", "OS のプログラムも知らせる"), isOn: $notifySystem)
+					.disabled(!notifyApps)
+				Text(T("Each program is told of once. How they look is set in System Settings > Notifications.",
+					"知らせるのはプログラムごとに一度だけです。表示のしかたは、システム設定の「通知」で変えられます。"))
+					.font(.caption).foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+			}
+
 			Section(T("Log", "記録")) {
 				Picker(T("What to clear", "消す範囲"), selection: $days) {
 					Text(T("Older than a day", "1 日より前のもの")).tag(1)
@@ -69,7 +100,7 @@ struct SettingsView: View {
 			}
 		}
 		.formStyle(.grouped)
-		.frame(width: 560, height: 320)
+		.frame(width: 560, height: 560)
 		.onAppear { model.checkService() }
 		.confirmationDialog(clearQuestion, isPresented: $askingClear) {
 			Button(T("Clear", "消す"), role: .destructive) {
