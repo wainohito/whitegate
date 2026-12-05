@@ -78,11 +78,13 @@ public enum Addr {
 			a[0] == 0xff || isLoopback(family: family, bytes: a)
 	}
 
-	/// Where the other end is: "internet", "lan", "local" (this Mac) or
-	/// "internal" (the T2 chip, a part inside this Mac).
-	public static func place(local: Endpoint?, remote: Endpoint) -> String {
+	/// Where the other end is: "internet", "lan", "vm" (a virtual machine on
+	/// this Mac, by the networks in vm: Interfaces.virtualMachineSubnets),
+	/// "local" (this Mac) or "internal" (the T2 chip, a part inside this Mac).
+	public static func place(local: Endpoint?, remote: Endpoint, vm: [Subnet] = []) -> String {
 		if isInternal(remote) || (local.map { isInternal($0) } ?? false) { return "internal" }
 		if remote.isLoopback { return "local" }
+		if vm.contains(where: { $0.contains(remote) }) { return "vm" }
 		if remote.isLAN { return "lan" }
 		return "internet"
 	}

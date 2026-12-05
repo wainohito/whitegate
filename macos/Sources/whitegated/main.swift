@@ -1,6 +1,8 @@
-// whitegated for macOS, the light version (docs/macos-lite.md), L1: watches
-// every flow through NetworkStatistics, notes which program talks to where,
-// and answers on a Unix socket. It stops nothing.
+// whitegated for WhiteGate Lite, the light version for macOS (docs/macos-lite.md): watches
+// every flow through NetworkStatistics, notes which program talks to where
+// (by name: DNS answers and TLS server names read with libpcap, L2), and
+// answers on a Unix socket. It stops nothing.
+import CNames
 import CNStat
 import Darwin
 import Foundation
@@ -37,6 +39,8 @@ struct Flow {
 	var state: String
 	var dir: String
 	var noted = false
+	var key: String?   // its record
+	var named = false  // its record has a name, or is a known other end
 	var rx: UInt64 = 0
 	var tx: UInt64 = 0
 }
@@ -69,6 +73,13 @@ final class Daemon {
 	var flows: [UInt64: Flow] = [:]
 	var listeners: [Listener] = []
 	var listening: Set<String> = [] // "pid|proto|port"
+	var vmNets: [Subnet] = []       // the virtual machines' networks, while they are up
+	var dnsServers: Set<String> = [] // the DNS servers macOS asks now
+	let names = Names()
+	var readers: [String: OpaquePointer] = [:] // interface: what reads names on it (CNames)
+	var readerErrors: [String: String] = [:]
+	let ptrQueue = DispatchQueue(label: "org.whitegate.ptr", qos: .utility)
+	var ptrAsked: Set<String> = []
 	var collecting = "NetworkStatistics"
 	var timers: [DispatchSourceTimer] = []
 
@@ -97,12 +108,15 @@ final class Daemon {
 			collecting = "none"
 			log("cannot watch flows: \(String(cString: err))")
 		}
+		scanInterfaces()
 		every(5) { self.scanListeners() }
+		every(10) { self.scanInterfaces() }
 		every(10) { wg_nstat_refresh() }
 		every(60) { self.save() }
 
 		let server = try Server(path: socketPath) { method, args, peer in
-			try self.queue.sync { try self.call(method, args) }
+			let admin = peer.isAdmin
+			return try self.queue.sync { try self.call(method, args, mine: { Peer.mayRead(uid: $0, peer: peer.uid, admin: admin) }, admin: admin) }
 		}
 		server.run()
 		log("started \(version), state in \(stateDir), API on \(socketPath)")
@@ -120,7 +134,38 @@ final class Daemon {
 		do { try store.save() } catch { log("cannot save the log: \(error)") }
 	}
 
+	/// Reads names on the interfaces that are up; stops on those gone.
+	func scanInterfaces() {
+		dnsServers = Known.dnsServers()
+		let want = Interfaces.watched()
+		for (ifname, r) in readers where !want.contains(ifname) || wg_names_alive(r) == 0 {
+			wg_names_stop(r)
+			readers[ifname] = nil
+		}
+		let ctx = Unmanaged.passUnretained(self).toOpaque()
+		for ifname in want where readers[ifname] == nil {
+			var err = [CChar](repeating: 0, count: 256)
+			if let r = wg_names_start(ifname, { n, ctx in
+				guard let n, let ctx else { return }
+				let d = Unmanaged<Daemon>.fromOpaque(ctx).takeUnretainedValue()
+				let e = n.pointee
+				let bytes = withUnsafeBytes(of: e.addr) { Array($0.prefix(e.family == AF_INET ? 4 : 16)) }
+				let ip = Endpoint(family: e.family, bytes: bytes, port: 0).ip
+				d.names.note(ip: ip, name: cString(e.name), from: e.kind == Int32(WG_NAME_SNI) ? "sni" : "dns",
+					lport: e.kind == Int32(WG_NAME_SNI) ? Int(e.lport) : nil)
+			}, ctx, &err, Int32(err.count)) {
+				readers[ifname] = r
+				readerErrors[ifname] = nil
+			} else {
+				let why = String(cString: err)
+				if readerErrors[ifname] != why { log("cannot read names on \(ifname): \(why)") }
+				readerErrors[ifname] = why
+			}
+		}
+	}
+
 	func scanListeners() {
+		vmNets = Interfaces.virtualMachineSubnets()
 		listeners = Sockets.listeners()
 		listening = Set(listeners.map { "\($0.pid)|\($0.proto)|\($0.local.port)" })
 	}
@@ -129,6 +174,8 @@ final class Daemon {
 
 	func handle(_ e: FlowEvent) {
 		if e.removed {
+			// A short flow: its TLS server name may have come since.
+			if var f = flows[e.source] { nameRecord(&f) }
 			flows[e.source] = nil
 			return
 		}
@@ -150,11 +197,60 @@ final class Daemon {
 		if !f.noted, let r = f.remote {
 			f.noted = true
 			let port = f.dir == "in" ? (f.local?.port ?? 0) : r.port
-			// Host names come in L2 (DNS answers through libpcap).
-			store.add(Record(proc: f.proc, dir: f.dir, proto: f.proto, host: nil, ip: r.ip, port: port, lan: r.isLAN,
-				place: Addr.place(local: f.local, remote: r)))
+			let place = Addr.place(local: f.local, remote: r, vm: vmNets)
+			let h = f.dir == "out" ? names.lookup(ip: r.ip, lport: f.local?.port) : nil
+			var rec = Record(proc: f.proc, dir: f.dir, proto: f.proto, host: h?.name, ip: r.ip, port: port, lan: r.isLAN,
+				place: place)
+			rec.hostFrom = h?.from
+			rec.known = Known.of(ip: r.ip, host: h?.name, port: port, dnsServers: dnsServers)
+			store.add(rec)
+			f.key = rec.key
+			f.named = rec.host != nil || rec.known != nil
+			if !f.named, f.dir == "out", place == "internet" || place == "lan" { askReverse(r.ip) }
+		} else {
+			nameRecord(&f)
 		}
 		flows[e.source] = f
+	}
+
+	/// Names the flow's record if its name has come since it was made (the
+	/// TLS server name comes after the connection is made).
+	func nameRecord(_ f: inout Flow) {
+		guard f.noted, !f.named, f.dir == "out", let key = f.key, let r = f.remote,
+			let h = names.lookup(ip: r.ip, lport: f.local?.port), h.from != "ptr" else { return }
+		f.key = store.name(key, host: h.name, from: h.from,
+			known: Known.of(ip: r.ip, host: h.name, port: r.port, dnsServers: dnsServers))
+		f.named = true
+	}
+
+	/// Asks a reverse lookup for an address with no name, a little later (its
+	/// TLS server name may come first), once.
+	func askReverse(_ ip: String) {
+		guard !ptrAsked.contains(ip) else { return }
+		if ptrAsked.count > 20_000 { ptrAsked.removeAll() }
+		ptrAsked.insert(ip)
+		queue.asyncAfter(deadline: .now() + 3) {
+			guard self.names.lookup(ip: ip) == nil else { return self.nameAll(ip) }
+			self.ptrQueue.async {
+				guard let host = Names.reverse(ip) else { return }
+				self.names.note(ip: ip, name: host, from: "ptr")
+				self.queue.async { self.nameAll(ip) }
+			}
+		}
+	}
+
+	/// Names the records of the address that have no name yet.
+	func nameAll(_ ip: String) {
+		guard let h = names.lookup(ip: ip) else { return }
+		for key in store.unnamed(ip: ip) {
+			let port = store.records[key]?.port ?? 0
+			let new = store.name(key, host: h.name, from: h.from,
+				known: Known.of(ip: ip, host: h.name, port: port, dnsServers: dnsServers))
+			for (s, f) in flows where f.key == key {
+				flows[s]?.key = new
+				flows[s]?.named = true
+			}
+		}
 	}
 
 	/// Adds what the program is: the built-in explanation, else what the
@@ -181,21 +277,28 @@ final class Daemon {
 
 	// MARK: - The API
 
-	func call(_ method: String, _ args: [Any]) throws -> Any {
+	/// mine: whether the one who asks may read the traffic of a program run
+	/// by that user (Peer.mayRead): the log, the connections, the sockets.
+	func call(_ method: String, _ args: [Any], mine: (Int?) -> Bool = { _ in true }, admin: Bool = true) throws -> Any {
 		switch method {
 		case "GetStatus":
-			return ["mode": "log", "since": started, "version": version, "names": 0, "desktops": 0,
-				"resting": false, "paused_until": 0, "collecting": collecting, "flows": flows.count,
-				"records": store.records.count] as [String: Any]
+			return ["mode": "log", "since": started, "version": version, "names": names.count,
+				"reading_names_on": readers.keys.sorted(), "desktops": 0,
+				"resting": false, "paused_until": 0, "collecting": collecting,
+				"flows": flows.values.filter { mine($0.proc.uid) }.count,
+				"records": store.records.values.filter { mine($0.uid) }.count,
+				"only_yours": !admin] as [String: Any]
 		case "GetLog":
-			return store.json().map(describe)
+			return store.json().filter { mine($0["uid"] as? Int) }.map(describe)
 		case "ClearLog":
-			store.clear()
+			// ClearLog(), or ClearLog(before): only what was last seen before
+			// that time (seconds since 1970). Returns how many were forgotten.
+			let n = store.clear(before: args.first as? Int)
 			save()
-			return NSNull()
+			return n
 		case "GetConnections":
 			return flows.values.compactMap { f -> [String: Any]? in
-				guard let r = f.remote, f.state != "Closed", f.state != "TimeWait" else { return nil }
+				guard let r = f.remote, f.state != "Closed", f.state != "TimeWait", mine(f.proc.uid) else { return nil }
 				var o = describe(f.proc.json())
 				o["proto"] = f.proto
 				o["local"] = f.local?.ip
@@ -203,7 +306,11 @@ final class Daemon {
 				o["ip"] = r.ip
 				o["port"] = r.port
 				o["lan"] = r.isLAN
-				o["where"] = Addr.place(local: f.local, remote: r)
+				o["where"] = Addr.place(local: f.local, remote: r, vm: vmNets)
+				let h = f.dir == "out" ? names.lookup(ip: r.ip, lport: f.local?.port) : nil
+				o["host"] = h?.name
+				o["host_from"] = h?.from
+				o["known"] = Known.of(ip: r.ip, host: h?.name, port: r.port, dnsServers: dnsServers)
 				o["dir"] = f.dir
 				o["state"] = f.state == "SynSent" ? "connecting" : "open"
 				o["rx"] = f.rx
@@ -216,21 +323,23 @@ final class Daemon {
 				o["proto"] = l.proto
 				o["local"] = l.local.ip
 				o["lport"] = l.local.port
-				o["reach"] = l.reach
+				o["reach"] = l.reach(vm: vmNets)
 				o["role"] = l.role
 				return o
 			}
 		case "GetSockets":
 			// Everything, as lsof -i: what each is, rather than leaving any out.
-			return Sockets.all().map { s -> [String: Any] in
-				var o = describe(apps.resolve(pid: s.pid, name: "").json())
+			return Sockets.all().compactMap { s -> [String: Any]? in
+				let p = apps.resolve(pid: s.pid, name: "")
+				guard mine(p.uid) else { return nil }
+				var o = describe(p.json())
 				o["proto"] = s.proto
 				o["local"] = s.local?.ip
 				o["lport"] = s.local?.port
 				if let r = s.remote, !r.isUnset {
 					o["ip"] = r.ip
 					o["port"] = r.port
-					o["where"] = Addr.place(local: s.local, remote: r)
+					o["where"] = Addr.place(local: s.local, remote: r, vm: vmNets)
 				} else if let l = s.local, Addr.isInternal(l) {
 					o["where"] = "internal"
 				}
@@ -275,6 +384,14 @@ guard getuid() == 0 || asUser else {
 	exit(1)
 }
 signal(SIGPIPE, SIG_IGN)
+// What it writes is for root alone: the log tells who connected where. Only
+// the API's socket is open to all (API.swift), and it checks who asks.
+umask(0o077)
+if !asUser {
+	mkdir(stateDir, 0o700)
+	chmod(stateDir, 0o700)
+	for f in ["log.json", "notes.json"] { chmod((stateDir as NSString).appendingPathComponent(f), 0o600) }
+}
 let daemon = Daemon()
 do {
 	try daemon.start()

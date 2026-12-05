@@ -1,8 +1,8 @@
-# WhiteGate for macOS
+# WhiteGate Lite（WhiteGate for macOS）
 
 日本語 | English below
 
-macOS 版の WhiteGate です（準備中）。まず Network Extension を使わない軽量版
+macOS 版の WhiteGate です（準備中）。まず Network Extension を使わない軽量版 **WhiteGate Lite**
 （通信の見える化と、外からの受け付けの管理）を作ります。要件は [docs/macos-lite.md](../docs/macos-lite.md)、
 方針は [docs/design.md](../docs/design.md) の「macOS 版で決まったこと」を見てください。
 
@@ -23,6 +23,9 @@ macOS 版の WhiteGate です（準備中）。まず Network Extension を使�
 詳しくは [CONTRIBUTING.md](../CONTRIBUTING.md) を見てください。
 
 ---
+
+WhiteGate for macOS (in the works). First comes **WhiteGate Lite**, a light version without
+Network Extension: it shows which program talks to where, and manages what may connect from outside.
 
 ## License
 

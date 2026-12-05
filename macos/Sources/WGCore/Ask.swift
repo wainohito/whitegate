@@ -26,6 +26,7 @@ public enum Ask {
 		switch place {
 		case "internal": return ja ? "Mac の内部の部品（T2 チップなど）" : "a part inside this Mac (the T2 chip)"
 		case "local": return ja ? "この Mac の中" : "this Mac itself"
+		case "vm": return ja ? "この Mac の仮想マシン" : "a virtual machine on this Mac"
 		case "lan": return ja ? "LAN（同じネットワーク）" : "the local network"
 		default: return ja ? "インターネット" : "the Internet"
 		}

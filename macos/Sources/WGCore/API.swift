@@ -32,6 +32,13 @@ public struct Peer {
 		let admin = getgrnam("admin").map { Int32(bitPattern: $0.pointee.gr_gid) } ?? 80
 		return groups.prefix(Int(n)).contains(admin)
 	}
+
+	/// What of whose traffic someone may read: an administrator, everyone's;
+	/// anyone else, only that of the programs they run themselves (not the
+	/// system's, which may work for others, nor other people's).
+	public static func mayRead(uid: Int?, peer: uid_t, admin: Bool) -> Bool {
+		admin || uid == Int(peer)
+	}
 }
 
 /// Serves the API: a thread per connection, the handler called for each request.

@@ -17,18 +17,23 @@ public struct Record {
 	public var dir: String   // "out" or "in"
 	public var proto: String // "tcp" or "udp"
 	public var host: String?
+	public var hostFrom: String? // where the name came from: "dns", "sni" or "ptr" (Names)
+	public var known: String?    // what the other end is, if known: Known.of
 	public var ip: String
 	public var port: Int
 	public var lan: Bool
-	public var place: String // "internet", "lan", "local" or "internal": Addr.place
+	public var place: String // "internet", "lan", "vm", "local" or "internal": Addr.place
 	public var count = 0
 	public var first = 0
 	public var last = 0
 	public var blocked = 0
 	public var lastBlocked = 0
 
+	/// One record per name the program asked for; per address where a
+	/// reverse lookup is all there is (it names the server, not the site).
 	public var key: String {
-		"\(app)|\(dir)|\(proto)|\(host.flatMap { $0.isEmpty ? nil : $0 } ?? ip)|\(port)"
+		let h = hostFrom == "ptr" ? nil : host.flatMap { $0.isEmpty ? nil : $0 }
+		return "\(app)|\(dir)|\(proto)|\(h ?? ip)|\(port)"
 	}
 
 	public func json() -> [String: Any] {
@@ -43,6 +48,8 @@ public struct Record {
 		if apple { o["apple"] = true }
 		o["uid"] = uid
 		o["host"] = host
+		o["host_from"] = hostFrom
+		o["known"] = known
 		if blocked > 0 {
 			o["blocked"] = blocked
 			o["last_blocked"] = lastBlocked
@@ -67,6 +74,8 @@ public struct Record {
 		apple = o["apple"] as? Bool ?? false
 		uid = o["uid"] as? Int
 		host = o["host"] as? String
+		hostFrom = o["host_from"] as? String
+		known = o["known"] as? String
 		port = o["port"] as? Int ?? 0
 		lan = o["lan"] as? Bool ?? false
 		place = o["where"] as? String ?? (lan ? "lan" : "internet")
@@ -137,9 +146,48 @@ public final class Store {
 		generation += 1
 	}
 
-	public func clear() {
-		records.removeAll()
+	/// Gives the record a name found after it was made; returns its key,
+	/// which changes with the name. Records that become one are added up.
+	@discardableResult
+	public func name(_ key: String, host: String?, from: String?, known: String?) -> String {
+		guard var r = records.removeValue(forKey: key) else { return key }
+		if let host {
+			r.host = host
+			r.hostFrom = from
+		}
+		if let known { r.known = known }
+		if var o = records[r.key] {
+			o.count += r.count
+			o.blocked += r.blocked
+			o.first = o.first == 0 ? r.first : min(o.first, r.first == 0 ? o.first : r.first)
+			o.last = max(o.last, r.last)
+			o.lastBlocked = max(o.lastBlocked, r.lastBlocked)
+			o.ip = r.last >= o.last ? r.ip : o.ip
+			records[o.key] = o
+		} else {
+			records[r.key] = r
+		}
 		generation += 1
+		return r.key
+	}
+
+	/// The records of the address that have no name yet.
+	public func unnamed(ip: String) -> [String] {
+		records.values.filter { $0.ip == ip && $0.host == nil && $0.known == nil }.map(\.key)
+	}
+
+	/// Forgets everything, or (before: a time) the records last seen before it.
+	/// Returns how many were forgotten.
+	@discardableResult
+	public func clear(before: Int? = nil) -> Int {
+		let n = records.count
+		if let before {
+			records = records.filter { max($0.value.last, $0.value.lastBlocked) >= before }
+		} else {
+			records.removeAll()
+		}
+		generation += 1
+		return n - records.count
 	}
 
 	public func json() -> [[String: Any]] {

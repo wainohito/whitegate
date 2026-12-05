@@ -75,7 +75,7 @@
    通常モードとハードモード、AI に聞く。
 4. NextSpace-J の UI（GNUstep）。
 5. RenkuOS。
-6. macOS：まず Network Extension を使わない軽量版（見える化と外からの受け付け）。
+6. macOS：まず Network Extension を使わない軽量版 WhiteGate Lite（見える化と外からの受け付け）。
    遮断と確認ダイアログは、Apple の有料の開発者登録をしてから Network Extension 版で。
 
 ## macOS 版で決まったこと（2026-12-05）

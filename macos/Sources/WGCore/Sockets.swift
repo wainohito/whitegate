@@ -8,11 +8,16 @@ public struct Listener: Hashable, Sendable {
 	public var proto: String // "tcp" or "udp"
 	public var local: Endpoint
 
-	/// Who can reach it: "network" (other computers), "local" (only this
-	/// Mac) or "internal" (only the T2 chip inside it).
-	public var reach: String {
+	/// Who can reach it: "any" (every network: 0.0.0.0 or ::, all of this
+	/// Mac's addresses), "network" (the network of the one address it is
+	/// bound to), "vm" (only the virtual machines on this Mac: an address of
+	/// their bridge), "local" (only this Mac) or "internal" (only the T2 chip).
+	public func reach(vm: [Subnet] = []) -> String {
 		if Addr.isInternal(local) { return "internal" }
-		return local.isLoopback ? "local" : "network"
+		if local.isLoopback { return "local" }
+		if local.isAny { return "any" }
+		if vm.contains(where: { $0.contains(local) }) { return "vm" }
+		return "network"
 	}
 
 	/// "service": waits for others to connect. "client": a UDP socket on an

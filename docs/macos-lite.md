@@ -1,6 +1,7 @@
-# WhiteGate for macOS 軽量版の要件
+# WhiteGate Lite（macOS 軽量版）の要件
 
-2026-12-05 作成。Network Extension を使わず、Apple の有料の開発者登録（年 99 ドル）なしで作る macOS 版。
+2026-12-05 作成。名前は **WhiteGate Lite**（アプリは「WhiteGate Lite.app」、デーモンは whitegated、
+CLI は whitegatectl のまま）。Network Extension を使わず、Apple の有料の開発者登録（年 99 ドル）なしで作る macOS 版。
 方針の経緯は [design.md](design.md) の「macOS 版で決まったこと」。
 
 ## 目的と範囲
@@ -23,7 +24,7 @@
 ## 構成
 
 ```
-WhiteGate.app（SwiftUI、ログインしたユーザーの権限で動く）
+WhiteGate Lite.app（SwiftUI、ログインしたユーザーの権限で動く）
   ├ メイン画面：アプリ / OS / いまの通信 / 外からの受け付け / AI に聞く
   └ メニューバー（MenuBarExtra）と通知
         │ Unix ソケット + JSON（メソッド名は D-Bus API と同じ：GetLog, GetListeners, SetServiceRule…）
@@ -57,8 +58,19 @@ whitegatectl（Swift の CLI、同じソケットにつなぐ）
 
 ### ホスト名
 
-- DNS の応答を libpcap で読む（root）。
-- 制約：ブラウザが DNS over HTTPS を使うと名前が分からない（Linux 版と同じ）。そのときは IP で表示する。
+次の順で名前を付ける（2026-12-05 に決定、試作の結果は下の「名前」）。
+
+1. DNS の応答を libpcap で読む（root）。問い合わせた名前（CNAME の先ではなく）を使う。
+2. TLS の ClientHello のサイト名（SNI）。デーモンの起動前からの接続や、DNS を読めなかったときの補い。
+3. 名前の分かっている相手：このネットワークの DNS サーバー、公開 DNS（Google、Cloudflare、Quad9、
+   OpenDNS、AdGuard。443・853 番なら「暗号化 DNS」）、Apple のプライバシー中継（行き先は隠されている）。
+4. どれでも分からないときだけ逆引き（PTR）。CDN の名前になりやすいので「（逆引き）」と添え、
+   記録は IP ごとのままにする。
+5. 後で：QUIC の最初のパケット（Initial）からサイト名。
+
+- 名前はメモリにだけ置く（最大 5 万件）。記録には `host`、`host_from`（dns・sni・ptr）、`known` を入れる。
+- 読むのは、動いていて link-local 以外のアドレスを持つインターフェース（仮想マシン用は除く）。10 秒ごとに見直す。
+- 制約：アプリやブラウザが自分で暗号化 DNS を使うと名前は分からない（Linux 版と同じ）。
 
 ### 外からの受け付け
 
@@ -152,7 +164,7 @@ macOS のプログラムの名前（mobileactivationd、remoted…）からは�
    済み（2026-12-05）：ここでビルドして ad-hoc 署名した whitegated が LaunchDaemon として動き、
    root のプロセス（mDNSResponder、apsd、syspolicyd など）の通信も記録できた。
    ダウンロードした `.pkg` での確認は L4 で。
-4. L2 の最初に：mDNSResponder が 443 番につないでいた。macOS が DNS を暗号化して問い合わせている
+4. 済み（下の「名前」）。L2 の最初に：mDNSResponder が 443 番につないでいた。macOS が DNS を暗号化して問い合わせている
    （DNS over HTTPS、プライベートリレーなど）と、DNS の応答を読んでもホスト名が分からない。
    どの問い合わせが平文で流れているかを確かめ、足りなければほかの方法（mDNSResponder のログ、
    TLS の SNI など）を考える。
@@ -174,6 +186,17 @@ macOS のプログラムの名前（mobileactivationd、remoted…）からは�
 - DNS の問い合わせ（mDNSResponder の UDP）は通信先が空のまま見えるので、ホスト名には予定どおり
   libpcap で DNS の応答を読む必要がある。
 - まだ測っていないこと：通信の多いとき（ブラウザで重いページを開いたとき）の NetworkStatistics の負荷。
+
+### 名前（`macos/spikes/names/`、確かめること 4）
+
+- この Mac の DNS はルーターへの平文の問い合わせで、システム全体の暗号化 DNS は使っていなかった。
+- 90 秒、Safari などで Web を見ながら読んだ：DNS の応答 359 件、TLS のサイト名 98 件。
+  同じ時間のインターネットへの記録 62 件のうち 49 件（79%）に DNS で名前が付いた。
+- 付かなかった 13 件：試作の開始前に問い合わせ済み（Safari の GitHub、Apple の 2403:300::/32 など）、
+  アプリ自身の暗号化 DNS（balenaEtcher → Google Public DNS の 443/udp）、Apple のプライバシー中継
+  （mDNSResponder・Safari → `*.akaquill.net`。前に見えた mDNSResponder の 443 番はこれ）、
+  DNS サーバーそのもの、QUIC。デーモンは起動からずっと読むので、最初のものはほぼなくなる。
+- 逆引きは弱い：`*.akamaitechnologies.com`、`*.1e100.net` など配信業者の名前か、名前なし（Apple の 17.0.0.0/8）。
 
 ### pf の規則（`macos/spikes/pf/pf-spike.sh`）
 

@@ -108,7 +108,7 @@ final class SocketsTests: XCTestCase {
 	func testListenersAreListedOnceAndSaidWhatTheyAre() {
 		let ls = Sockets.listeners()
 		XCTAssertEqual(ls.count, Set(ls).count)
-		for l in ls where Addr.isInternal(l.local) { XCTAssertEqual(l.reach, "internal") }
+		for l in ls where Addr.isInternal(l.local) { XCTAssertEqual(l.reach(), "internal") }
 		for l in ls where l.proto == "udp" && Sockets.ephemeral.contains(l.local.port) { XCTAssertEqual(l.role, "client") }
 	}
 
@@ -158,6 +158,83 @@ final class ProgramsTests: XCTestCase {
 		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [127, 0, 0, 1], port: 1)), "local")
 		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [192, 168, 0, 1], port: 1)), "lan")
 		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [17, 253, 144, 10], port: 1)), "internet")
+	}
+
+	func testMayRead() {
+		XCTAssertTrue(Peer.mayRead(uid: 501, peer: 501, admin: false))
+		XCTAssertFalse(Peer.mayRead(uid: 502, peer: 501, admin: false), "not other people's")
+		XCTAssertFalse(Peer.mayRead(uid: 0, peer: 501, admin: false), "not the system's")
+		XCTAssertFalse(Peer.mayRead(uid: nil, peer: 501, admin: false))
+		XCTAssertTrue(Peer.mayRead(uid: 502, peer: 501, admin: true))
+		XCTAssertTrue(Peer.mayRead(uid: nil, peer: 501, admin: true))
+	}
+
+	func testNames() {
+		let n = Names()
+		n.note(ip: "142.250.21.94", name: "WWW.Google.co.jp.", from: "dns", now: 1)
+		XCTAssertEqual(n.lookup(ip: "142.250.21.94")?.name, "www.google.co.jp")
+		n.note(ip: "142.250.21.94", name: "nrt12s.1e100.net", from: "ptr", now: 2)
+		XCTAssertEqual(n.lookup(ip: "142.250.21.94")?.from, "dns", "a reverse lookup doesn't replace a DNS answer")
+		n.note(ip: "142.250.21.94", name: "maps.google.com", from: "sni", lport: 50000, now: 3)
+		XCTAssertEqual(n.lookup(ip: "142.250.21.94", lport: 50000)?.name, "maps.google.com")
+		XCTAssertEqual(n.lookup(ip: "142.250.21.94", lport: 50001)?.name, "maps.google.com")
+		XCTAssertNil(n.lookup(ip: "192.0.2.1"))
+	}
+
+	func testKnown() {
+		XCTAssertEqual(Known.of(ip: Addr.normalize("2001:4860:4860:0::8888")!, host: nil, port: 443), "dns-google")
+		XCTAssertEqual(Known.of(ip: "192.168.0.1", host: nil, port: 53, dnsServers: ["192.168.0.1"]), "dns-network")
+		XCTAssertNil(Known.of(ip: "192.168.0.1", host: nil, port: 80, dnsServers: ["192.168.0.1"]))
+		XCTAssertEqual(Known.of(ip: "2a02:26f7:d8:0:ace0:6e07::", host: "g2a02-26f7-00d8-0000-ace0-6e07-0000-0000.source.akaquill.net", port: 443), "apple-relay")
+		XCTAssertEqual(Known.of(ip: "17.0.0.1", host: "mask.icloud.com", port: 443), "apple-relay")
+		XCTAssertTrue(Words.peer(["known": "dns-google", "port": 443, "ip": "8.8.8.8"]).hasPrefix("Google Public DNS"))
+	}
+
+	func testClearBefore() {
+		let s = Store(path: nil)
+		let p = ProcInfo(app: "a", kind: "app", name: "a", nameJa: nil, bundle: nil, bundleID: nil,
+			exe: nil, team: nil, apple: false, uid: 501, pid: 1, via: nil)
+		s.add(Record(proc: p, dir: "out", proto: "tcp", host: "old.example", ip: "192.0.2.1", port: 443, lan: false), now: 100)
+		s.add(Record(proc: p, dir: "out", proto: "tcp", host: "new.example", ip: "192.0.2.2", port: 443, lan: false), now: 300)
+		XCTAssertEqual(s.clear(before: 200), 1)
+		XCTAssertEqual(s.records.values.map { $0.host }, ["new.example"])
+		XCTAssertEqual(s.clear(), 1)
+		XCTAssertTrue(s.records.isEmpty)
+	}
+
+	func testNameRecord() {
+		let s = Store(path: nil)
+		let p = ProcInfo(app: "com.apple.Safari", kind: "app", name: "Safari", nameJa: nil, bundle: nil, bundleID: nil,
+			exe: nil, team: nil, apple: true, uid: 501, pid: 1, via: nil)
+		s.add(Record(proc: p, dir: "out", proto: "tcp", host: "github.com", ip: "140.82.113.3", port: 443, lan: false), now: 10)
+		s.add(Record(proc: p, dir: "out", proto: "tcp", host: nil, ip: "140.82.113.4", port: 443, lan: false), now: 20)
+		let key = s.unnamed(ip: "140.82.113.4").first!
+		let new = s.name(key, host: "github.com", from: "sni", known: nil)
+		XCTAssertEqual(s.records.count, 1, "the same name: one record")
+		XCTAssertEqual(s.records[new]?.count, 2)
+		XCTAssertEqual(s.records[new]?.first, 10)
+		XCTAssertEqual(s.records[new]?.last, 20)
+		s.add(Record(proc: p, dir: "out", proto: "tcp", host: nil, ip: "2.2.2.2", port: 443, lan: false), now: 30)
+		let k2 = s.name(s.unnamed(ip: "2.2.2.2").first!, host: "a.example.net", from: "ptr", known: nil)
+		XCTAssertTrue(k2.contains("2.2.2.2"), "by address when only a reverse lookup names it")
+		XCTAssertTrue(s.unnamed(ip: "2.2.2.2").isEmpty)
+	}
+
+	func testVirtualMachines() {
+		XCTAssertTrue(Interfaces.isVirtualMachineInterface("bridge100"))
+		XCTAssertTrue(Interfaces.isVirtualMachineInterface("bridge101"))
+		XCTAssertTrue(Interfaces.isVirtualMachineInterface("vmnet8"))
+		XCTAssertFalse(Interfaces.isVirtualMachineInterface("bridge0"))
+		XCTAssertFalse(Interfaces.isVirtualMachineInterface("en0"))
+		let net = Subnet(interface: "bridge101", family: AF_INET, address: [192, 168, 69, 1], mask: [255, 255, 255, 0])
+		let guest = Endpoint(family: AF_INET, bytes: [192, 168, 69, 2], port: 22)
+		XCTAssertTrue(net.contains(guest))
+		XCTAssertFalse(net.contains(Endpoint(family: AF_INET, bytes: [192, 168, 0, 2], port: 22)))
+		XCTAssertEqual(Addr.place(local: nil, remote: guest, vm: [net]), "vm")
+		XCTAssertEqual(Addr.place(local: nil, remote: guest), "lan")
+		let l = Listener(pid: 1, proto: "tcp", local: Endpoint(family: AF_INET, bytes: [192, 168, 69, 1], port: 80))
+		XCTAssertEqual(l.reach(vm: [net]), "vm")
+		XCTAssertEqual(l.reach(), "network")
 	}
 
 	func testAskURL() {

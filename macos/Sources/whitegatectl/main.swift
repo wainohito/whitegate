@@ -5,8 +5,7 @@ import AppKit
 import Foundation
 import WGCore
 
-let ja = Locale.preferredLanguages.first?.hasPrefix("ja") ?? false
-func T(_ en: String, _ jp: String) -> String { ja ? jp : en }
+let ja = isJapanese
 
 let usage = T("""
 	usage: whitegatectl COMMAND
@@ -19,7 +18,7 @@ let usage = T("""
 	  listening              services waiting for connections
 	  sockets                every socket, as lsof -i, with what each is
 	  log | now              the records / connections open now (JSON)
-	  clear                  forget the log (administrators)
+	  clear [DAYS]           forget the log, or what is older than DAYS (administrators)
 
 	""", """
 	使い方: whitegatectl コマンド
@@ -32,7 +31,7 @@ let usage = T("""
 	  listening              外からの接続を待っているサービス
 	  sockets                すべてのソケット（lsof -i と同じ範囲）と、その意味
 	  log | now              記録 / いまの通信（JSON）
-	  clear                  記録を消す（管理者）
+	  clear [日数]           記録を消す。日数を付けるとそれより前のものだけ（管理者）
 
 	""")
 
@@ -46,72 +45,20 @@ func printJSON(_ v: Any) {
 	print(String(decoding: data, as: UTF8.self))
 }
 
-// MARK: - Words
+// MARK: - Words (Words.swift, shared with the app)
 
-func placeName(_ p: String?) -> String {
-	switch p {
-	case "internal": return T("Inside this Mac (the T2 chip)", "Mac の内部の部品（T2 チップ）")
-	case "local": return T("This Mac", "この Mac の中")
-	case "lan": return T("Local network", "LAN")
-	default: return T("Internet", "インターネット")
-	}
-}
-
-func reachName(_ r: String?) -> String {
-	switch r {
-	case "internal": return T("only the T2 chip inside", "内部の T2 チップだけ")
-	case "local": return T("only this Mac", "この Mac の中だけ")
-	default: return T("other computers", "ほかのコンピュータから")
-	}
-}
-
-func statusName(_ o: [String: Any]) -> String {
-	switch o["status"] as? String {
-	case "listening": return T("waiting for connections", "接続を待っている")
-	case "connected": return T("connected", "通信中")
-	case "unbound": return T("no port yet (used for settings, or not used yet)", "ポートなし（設定の問い合わせ用か、まだ使っていない）")
-	case "open":
-		let port = o["lport"] as? Int ?? 0
-		return Sockets.ephemeral.contains(port)
-			? T("its own end of a conversation", "アプリの通信の自分側の口")
-			: T("waiting for messages", "受け取りを待っている")
-	default: return (o["state"] as? String ?? "").lowercased()
-	}
-}
-
-/// The name to show: the plain one in the person's language, with the program's own.
-func shownName(_ o: [String: Any]) -> String {
-	let name = (ja ? o["name_ja"] as? String : nil) ?? o["name"] as? String ?? "?"
-	if let plain = (ja ? o["plain_ja"] : o["plain"]) as? String, !plain.isEmpty, plain != name {
-		return "\(plain) — \(name)"
-	}
-	return name
-}
-
-func aboutText(_ o: [String: Any]) -> String? {
-	(ja ? o["about_ja"] : o["about"]) as? String
-}
+func placeName(_ p: String?) -> String { Words.place(p) }
+func reachName(_ r: String?) -> String { Words.reach(r) }
+func statusName(_ o: [String: Any]) -> String { Words.status(o) }
+func shownName(_ o: [String: Any]) -> String { Words.shown(o) }
+func aboutText(_ o: [String: Any]) -> String? { Words.about(o) }
+func endpoint(_ host: String?, _ port: Int?) -> String { Words.endpoint(host, port) }
 
 func aboutSource(_ o: [String: Any]) -> String {
-	switch o["about_from"] as? String {
-	case "note":
-		let n = o["note"] as? [String: Any] ?? [:]
-		let when = Date(timeIntervalSince1970: TimeInterval(n["saved"] as? Int ?? 0))
-		let f = DateFormatter()
-		f.dateStyle = .short
-		return T("(the answer of \(n["source"] as? String ?? "?") you saved, \(f.string(from: when)); not checked by WhiteGate)",
-			"（\(n["source"] as? String ?? "?") の答えを \(f.string(from: when)) に保存したもの。WhiteGate では確かめていません）")
-	case "none":
+	if o["about_from"] as? String == "none" {
 		return T("(try: whitegatectl ask \(o["name"] as? String ?? "PROGRAM"))", "（whitegatectl ask \(o["name"] as? String ?? "プログラム") で AI にたずねられます）")
-	default:
-		return ""
 	}
-}
-
-func endpoint(_ host: String?, _ port: Int?) -> String {
-	guard var h = host else { return "*" }
-	if h.contains(":") { h = "[\(h)]" }
-	return "\(h):\(port.map(String.init) ?? "*")"
+	return Words.aboutSource(o).map { "(\($0))" } ?? ""
 }
 
 // MARK: - Finding a program
@@ -158,14 +105,20 @@ do {
 	case "status":
 		let s = try c.call("GetStatus") as? [String: Any] ?? [:]
 		let since = Date(timeIntervalSince1970: TimeInterval(s["since"] as? Int ?? 0))
-		print(T("mode: records only (macOS light version: stops nothing)", "モード：記録だけ（macOS 軽量版：何も止めません）"))
+		print(T("WhiteGate Lite: records only (stops nothing)", "WhiteGate Lite：記録だけ（何も止めません）"))
 		print(T("version", "版") + ": \(s["version"] ?? "?")  " + T("running since", "起動") + " \(since)")
 		print(T("watching with", "通信の見張り") + ": \(s["collecting"] ?? "?")  " + T("open now", "いまの通信")
 			+ ": \(s["flows"] ?? 0)  " + T("records", "記録") + ": \(s["records"] ?? 0)")
+		if s["only_yours"] as? Bool == true {
+			print(T("not an administrator: only the programs you run are shown", "管理者ではないので、あなたが動かしているプログラムの通信だけを表示しています"))
+		}
+		let on = s["reading_names_on"] as? [String] ?? []
+		print(T("names read on", "名前を読んでいる所") + ": " + (on.isEmpty ? T("nowhere (needs root)", "なし（root で動かす必要があります）") : on.joined(separator: ", "))
+			+ "  " + T("names known", "覚えている名前") + ": \(s["names"] ?? 0)")
 
 	case "apps":
 		let recs = try c.call("GetLog") as? [[String: Any]] ?? []
-		for place in ["internet", "lan", "local", "internal"] {
+		for place in Words.places {
 			let here = recs.filter { ($0["where"] as? String ?? "internet") == place }
 			if here.isEmpty { continue }
 			print("■ \(placeName(place))")
@@ -174,7 +127,7 @@ do {
 				let o = rs[0]
 				let kind = o["kind"] as? String == "system" ? T("system", "OS") : T("app", "アプリ")
 				let places = rs.map { r -> String in
-					let host = (r["host"] as? String) ?? (r["ip"] as? String ?? "?")
+					let host = Words.peer(r)
 					let udp = r["proto"] as? String == "udp" ? "/udp" : ""
 					return "\(r["dir"] as? String == "in" ? "←" : "→")\(endpoint(host, r["port"] as? Int))\(udp)"
 				}
@@ -207,7 +160,7 @@ do {
 			print("")
 			print(T("Connected to:", "通信先:"))
 			for r in p.records {
-				let host = (r["host"] as? String) ?? (r["ip"] as? String ?? "?")
+				let host = Words.peer(r)
 				print("  \(r["dir"] as? String == "in" ? "←" : "→") \(endpoint(host, r["port"] as? Int))/\(r["proto"] ?? "?")  \(placeName(r["where"] as? String))  \(r["count"] ?? 0)" + T(" times", " 回"))
 			}
 		}
@@ -260,7 +213,8 @@ do {
 		_ = try c.call("ForgetNote", [p.app])
 
 	case "listening":
-		let ls = try c.call("GetListeners") as? [[String: Any]] ?? []
+		let all = try c.call("GetListeners") as? [[String: Any]] ?? []
+		let ls = all.filter { $0["reach"] as? String != "internal" }
 		for role in ["service", "client"] {
 			let here = ls.filter { ($0["role"] as? String ?? "service") == role }
 			if here.isEmpty { continue }
@@ -269,6 +223,13 @@ do {
 			for s in here.sorted(by: { ($0["lport"] as? Int ?? 0) < ($1["lport"] as? Int ?? 0) }) {
 				print("  \(endpoint(s["local"] as? String, s["lport"] as? Int))/\(s["proto"] ?? "?")  \(shownName(s))  (\(reachName(s["reach"] as? String)))")
 			}
+		}
+		print("")
+		print(Words.reachNote(firewallOn: Words.firewallOn()))
+		let inside = all.count - ls.count
+		if inside > 0 {
+			print(T("Left out: \(inside) waiting only for the T2 chip inside this Mac (whitegatectl sockets shows them).",
+				"内部の T2 チップとの連絡用の待ち受け \(inside) 件は、外からは届かないので除いています（whitegatectl sockets で見られます）。"))
 		}
 
 	case "sockets":
@@ -291,7 +252,13 @@ do {
 	case "now":
 		printJSON(try c.call("GetConnections"))
 	case "clear":
-		_ = try c.call("ClearLog")
+		var args: [Any] = []
+		if let d = CommandLine.arguments.dropFirst(2).first {
+			guard let days = Int(d), days > 0 else { fail(T("clear DAYS: a number of days", "clear 日数：日数を数字で")) }
+			args = [Int(Date().timeIntervalSince1970) - days * 86400]
+		}
+		let n = try c.call("ClearLog", args) as? Int ?? 0
+		print(T("forgot \(n) records", "記録を \(n) 件消しました"))
 	default:
 		print(usage, terminator: "")
 		exit(2)
