@@ -159,7 +159,12 @@ struct ProgramDetail: View {
 
 	var signature: String {
 		if info["apple"] as? Bool == true { return T("Signed by Apple (part of macOS)", "Apple の署名（macOS の一部）") }
-		if let team = info["team"] as? String { return T("Signed by Team ID \(team)", "署名：Team ID \(team)") }
+		if let team = info["team"] as? String {
+			if let dev = info["developer"] as? String {
+				return T("Signed by \(dev) (Team ID \(team))", "署名：\(dev)（Team ID \(team)）")
+			}
+			return T("Signed by Team ID \(team)", "署名：Team ID \(team)")
+		}
 		return T("Not signed by a known developer", "開発元の分かる署名なし")
 	}
 

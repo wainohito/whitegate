@@ -37,23 +37,64 @@
   }
 }
 
-- (NSBezierPath *)shieldIn:(NSRect)r
+// The icon's drawing (macos/icon/make-icon.swift) is in a 1024 square; here
+// its shield is fitted into the tile, 32 high, above the label.
+static const CGFloat K = 32.0 / 732.0;
+
+static NSPoint P(CGFloat x, CGFloat y, CGFloat inset)
 {
-  // Flat top, straight sides, then curves to a point at the bottom
+  // inset: 1 for the shield, 0.88 for the white rim inside its edge
+  x = 512 + (x - 512) * inset;
+  y = 512 + (y - (inset < 1 ? 505 : 512)) * inset;
+  return NSMakePoint(32 + (x - 512) * K, 20 + (y - 140) * K);
+}
+
+// A quadratic curve, as the cubic NSBezierPath draws
+static void quadTo(NSBezierPath *p, NSPoint from, NSPoint c, NSPoint to)
+{
+  [p curveToPoint:to
+    controlPoint1:NSMakePoint(from.x + (c.x - from.x) * 2 / 3, from.y + (c.y - from.y) * 2 / 3)
+    controlPoint2:NSMakePoint(to.x + (c.x - to.x) * 2 / 3, to.y + (c.y - to.y) * 2 / 3)];
+}
+
+- (NSBezierPath *)shieldInset:(CGFloat)in
+{
   NSBezierPath *p = [NSBezierPath bezierPath];
-  CGFloat l = NSMinX(r), rt = NSMaxX(r), t = NSMaxY(r), b = NSMinY(r);
-  CGFloat mid = NSMidX(r), side = b + NSHeight(r) * 0.45;
-  [p moveToPoint:NSMakePoint(l, t)];
-  [p lineToPoint:NSMakePoint(rt, t)];
-  [p lineToPoint:NSMakePoint(rt, side)];
-  [p curveToPoint:NSMakePoint(mid, b)
-    controlPoint1:NSMakePoint(rt, side - NSHeight(r) * 0.25)
-    controlPoint2:NSMakePoint(mid + NSWidth(r) * 0.25, b + NSHeight(r) * 0.08)];
-  [p curveToPoint:NSMakePoint(l, side)
-    controlPoint1:NSMakePoint(mid - NSWidth(r) * 0.25, b + NSHeight(r) * 0.08)
-    controlPoint2:NSMakePoint(l, side - NSHeight(r) * 0.25)];
+  [p moveToPoint:P(512, 872, in)];
+  quadTo(p, P(512, 872, in), P(660, 872, in), P(790, 790, in));
+  [p lineToPoint:P(790, 560, in)];
+  [p curveToPoint:P(512, 140, in) controlPoint1:P(790, 320, in) controlPoint2:P(650, 200, in)];
+  [p curveToPoint:P(234, 560, in) controlPoint1:P(374, 200, in) controlPoint2:P(234, 320, in)];
+  [p lineToPoint:P(234, 790, in)];
+  quadTo(p, P(234, 790, in), P(364, 872, in), P(512, 872, in));
   [p closePath];
   return p;
+}
+
+// W over G, as in the icon; whiter while WhiteGate protects
+- (void)drawLettersIn:(NSColor *)c
+{
+  NSBezierPath *w = [NSBezierPath bezierPath];
+  [w moveToPoint:P(398, 766, 1)];
+  [w lineToPoint:P(440, 572, 1)];
+  [w lineToPoint:P(512, 714, 1)];
+  [w lineToPoint:P(584, 572, 1)];
+  [w lineToPoint:P(626, 766, 1)];
+  [w setLineWidth:66 * K];
+  [w setLineCapStyle:NSButtLineCapStyle];
+  [w setLineJoinStyle:NSMiterLineJoinStyle];
+  [w setMiterLimit:4];
+  [c set];
+  [w stroke];
+
+  NSPoint g = P(512, 416, 1);
+  NSBezierPath *bowl = [NSBezierPath bezierPath];
+  [bowl appendBezierPathWithArcWithCenter:g radius:96 * K startAngle:38 endAngle:360 clockwise:NO];
+  [bowl setLineWidth:66 * K];
+  [bowl setLineCapStyle:NSButtLineCapStyle];
+  [bowl stroke];
+  NSPoint bar = P(520, 410, 1);
+  NSRectFill(NSMakeRect(bar.x, bar.y, (96 + 33 - 8) * K, 58 * K));
 }
 
 - (void)drawRect:(NSRect)r
@@ -62,23 +103,25 @@
                 fromRect:NSMakeRect(0, 0, 64, 64)
                operation:NSCompositeSourceOver];
 
-  NSRect s = NSMakeRect(19, 20, 26, 32);
-  NSBezierPath *shield = [self shieldIn:s];
+  // The shield in the colour of the mode, its right half a little darker
+  NSBezierPath *shield = [self shieldInset:1];
   [fill set];
   [shield fill];
-  [[fill shadowWithLevel:0.5] set];
-  [shield setLineWidth:1.5];
-  [shield stroke];
+  [self drawLettersIn:[fill blendedColorWithFraction:(check ? 0.9 : 0.45)
+                                             ofColor:[NSColor whiteColor]]];
+  [NSGraphicsContext saveGraphicsState];
+  [shield addClip];
+  [[NSColor colorWithCalibratedWhite:0 alpha:0.16] set];
+  NSRectFillUsingOperation(NSMakeRect(32, 0, 32, 64), NSCompositeSourceOver);
+  [NSGraphicsContext restoreGraphicsState];
 
-  if (check) {
-    NSBezierPath *c = [NSBezierPath bezierPath];
-    [c moveToPoint:NSMakePoint(25, 37)];
-    [c lineToPoint:NSMakePoint(30, 31)];
-    [c lineToPoint:NSMakePoint(39, 44)];
-    [c setLineWidth:3.0];
-    [[NSColor whiteColor] set];
-    [c stroke];
-  }
+  NSBezierPath *rim = [self shieldInset:0.88];
+  [rim setLineWidth:1.0];
+  [[NSColor colorWithCalibratedWhite:1 alpha:0.9] set];
+  [rim stroke];
+  [[fill shadowWithLevel:0.5] set];
+  [shield setLineWidth:1.0];
+  [shield stroke];
 
   if ([label length] > 0) {
     NSDictionary *a = [NSDictionary dictionaryWithObjectsAndKeys:

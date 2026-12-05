@@ -1,6 +1,9 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: whitegate
 Source: https://github.com/wainohito/whitegate
+Comment: The licences below do not grant the right to use the name "WhiteGate"
+ or its icon (the shield with W and G): a modified version given to others
+ should have a different name and icon. See README.md.
 
 Files: *
 Copyright: 2026 wainohito

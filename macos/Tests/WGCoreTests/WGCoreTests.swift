@@ -92,7 +92,8 @@ final class AppInfoTests: XCTestCase {
 	}
 
 	func testSystemProgramIsApple() {
-		let (_, apple) = AppInfoResolver.signature("/usr/bin/curl")
+		let (_, apple, developer) = AppInfoResolver.signature("/usr/bin/curl")
+		XCTAssertNil(developer, "Apple's own: no developer name")
 		XCTAssertTrue(apple)
 	}
 
@@ -158,6 +159,14 @@ final class ProgramsTests: XCTestCase {
 		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [127, 0, 0, 1], port: 1)), "local")
 		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [192, 168, 0, 1], port: 1)), "lan")
 		XCTAssertEqual(Addr.place(local: nil, remote: Endpoint(family: AF_INET, bytes: [17, 253, 144, 10], port: 1)), "internet")
+	}
+
+	func testProgramNames() {
+		XCTAssertEqual(AppInfoResolver.nameFromIdentifier("com.anthropic.claude-code"), "Claude Code")
+		XCTAssertEqual(AppInfoResolver.nameFromIdentifier("node"), "Node")
+		XCTAssertEqual(AppInfoResolver.developerName("Developer ID Application: Anthropic PBC (Q6L2SF6YDW)", team: "Q6L2SF6YDW"), "Anthropic PBC")
+		XCTAssertNil(AppInfoResolver.developerName("Apple Mac OS Application Signing", team: nil))
+		XCTAssertNil(AppInfoResolver.developerName("Software Signing", team: nil))
 	}
 
 	func testMayRead() {

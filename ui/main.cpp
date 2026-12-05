@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QIcon>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QProcess>
@@ -27,6 +28,8 @@ int main(int argc, char **argv) {
 	QApplication::setOrganizationName("WhiteGate");
 	QApplication::setApplicationVersion(WG_VERSION);
 	QGuiApplication::setDesktopFileName("whitegate");
+	/* Its own shield; the theme's while it isn't installed. */
+	QApplication::setWindowIcon(QIcon::fromTheme("whitegate", QIcon::fromTheme("security-high")));
 	QCommandLineParser parser;
 	parser.addHelpOption();
 	parser.addVersionOption();

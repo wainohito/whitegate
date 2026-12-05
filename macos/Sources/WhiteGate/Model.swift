@@ -153,8 +153,10 @@ final class Model: ObservableObject {
 		return programs.first { $0.id == app } ?? Program(id: app, info: o, destinations: [])
 	}
 
+	/// The app's icon; a program not in an app gets the one for programs
+	/// (its own file would show as a blank document).
 	func icon(_ path: String?) -> NSImage {
-		guard let path else { return NSWorkspace.shared.icon(for: .unixExecutable) }
+		guard let path, path.hasSuffix(".app") else { return NSWorkspace.shared.icon(for: .unixExecutable) }
 		if let i = icons[path] { return i }
 		let i = NSWorkspace.shared.icon(forFile: path)
 		icons[path] = i

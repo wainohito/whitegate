@@ -10,6 +10,8 @@
 	<string>WhiteGate Lite</string>
 	<key>CFBundleExecutable</key>
 	<string>WhiteGate</string>
+	<key>CFBundleIconFile</key>
+	<string>WhiteGate</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

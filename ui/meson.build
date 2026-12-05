@@ -12,6 +12,12 @@ executable('whitegate', moc,
 
 install_data('../data/whitegate.desktop',
   install_dir: get_option('datadir') / 'applications')
+# The icon (drawn by macos/icon/make-icon.swift).
+foreach size : ['16', '22', '24', '32', '48', '64', '128', '256', '512']
+  dim = size + 'x' + size
+  install_data('../data/icons/hicolor' / dim / 'apps' / 'whitegate.png',
+    install_dir: get_option('datadir') / 'icons' / 'hicolor' / dim / 'apps')
+endforeach
 install_data('../data/whitegate-firstrun.desktop', '../data/whitegate-agent.desktop',
   install_dir: get_option('sysconfdir') / 'xdg' / 'autostart')
 # The same two at login for Window Maker, which doesn't read xdg/autostart.

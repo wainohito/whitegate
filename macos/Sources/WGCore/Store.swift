@@ -12,6 +12,7 @@ public struct Record {
 	public var bundleID: String?
 	public var exe: String?
 	public var team: String?
+	public var developer: String?
 	public var apple = false
 	public var uid: Int?
 	public var dir: String   // "out" or "in"
@@ -45,6 +46,7 @@ public struct Record {
 		o["icon"] = bundle
 		o["exe"] = exe
 		o["team"] = team
+		o["developer"] = developer
 		if apple { o["apple"] = true }
 		o["uid"] = uid
 		o["host"] = host
@@ -71,6 +73,7 @@ public struct Record {
 		bundleID = o["bundle_id"] as? String
 		exe = o["exe"] as? String
 		team = o["team"] as? String
+		developer = o["developer"] as? String
 		apple = o["apple"] as? Bool ?? false
 		uid = o["uid"] as? Int
 		host = o["host"] as? String
@@ -96,6 +99,7 @@ public struct Record {
 		bundleID = p.bundleID
 		exe = p.exe
 		team = p.team
+		developer = p.developer
 		apple = p.apple
 		uid = p.uid
 		self.dir = dir

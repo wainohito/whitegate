@@ -17,6 +17,7 @@ public struct ProcInfo: Sendable {
 	public var uid: Int?
 	public var pid: Int
 	public var via: String?       // the process that did the work for it, when not itself
+	public var developer: String? = nil // who signed it (Developer ID): "Anthropic PBC"
 
 	public func json() -> [String: Any] {
 		var o: [String: Any] = ["app": app, "kind": kind, "name": name, "pid": pid]
@@ -29,6 +30,7 @@ public struct ProcInfo: Sendable {
 		if apple { o["apple"] = true }
 		o["uid"] = uid
 		o["via"] = via
+		o["developer"] = developer
 		return o
 	}
 }
@@ -43,6 +45,7 @@ public final class AppInfoResolver {
 		var bundle: String?
 		var bundleID: String?
 		var team: String?
+		var developer: String?
 		var apple: Bool
 		var inApplications: Bool
 		var systemPath: Bool
@@ -94,7 +97,8 @@ public final class AppInfoResolver {
 			kind = "app"
 		}
 		return ProcInfo(app: s.app, kind: kind, name: s.name, nameJa: s.nameJa, bundle: s.bundle,
-			bundleID: s.bundleID, exe: exe, team: s.team, apple: s.apple, uid: uid, pid: target, via: via)
+			bundleID: s.bundleID, exe: exe, team: s.team, apple: s.apple, uid: uid, pid: target, via: via,
+			developer: s.developer)
 	}
 
 	func staticInfo(_ exe: String) -> Static {
@@ -111,13 +115,15 @@ public final class AppInfoResolver {
 			s.name = (info["CFBundleDisplayName"] as? String) ?? (info["CFBundleName"] as? String)
 				?? ((appPath as NSString).lastPathComponent as NSString).deletingPathExtension
 			s.nameJa = Self.japaneseName(appPath)
-			(s.team, s.apple) = Self.signature(appPath)
+			(s.team, s.apple, s.developer) = Self.signature(appPath)
 		} else {
-			(s.team, s.apple) = Self.signature(exe)
+			(s.team, s.apple, s.developer) = Self.signature(exe)
 			// A program named for its version (…/claude/versions/2.1.337):
-			// its signing identifier says more.
+			// its signing identifier names it, and keeps its records
+			// together when it is updated (a new path each time).
 			if Self.looksLikeVersion(s.name), let id = Self.signingIdentifier(exe) {
-				s.name = id
+				s.app = id
+				s.name = Self.nameFromIdentifier(id)
 			}
 		}
 		cache[exe] = s
@@ -195,16 +201,40 @@ public final class AppInfoResolver {
 		return d[kSecCodeInfoIdentifier as String] as? String
 	}
 
-	/// The Team ID, and whether Apple signed it as part of macOS.
-	static func signature(_ path: String) -> (String?, Bool) {
+	/// The Team ID, whether Apple signed it as part of macOS, and the
+	/// developer's name from its Developer ID certificate.
+	static func signature(_ path: String) -> (String?, Bool, String?) {
 		var code: SecStaticCode?
 		guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess,
-			let code else { return (nil, false) }
+			let code else { return (nil, false, nil) }
 		var info: CFDictionary?
 		guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-			let d = info as? [String: Any] else { return (nil, false) }
+			let d = info as? [String: Any] else { return (nil, false, nil) }
 		let team = d[kSecCodeInfoTeamIdentifier as String] as? String
 		let platform = (d[kSecCodeInfoPlatformIdentifier as String] as? NSNumber)?.intValue ?? 0
-		return (team, platform != 0)
+		var developer: String?
+		if let certs = d[kSecCodeInfoCertificates as String] as? [SecCertificate], let leaf = certs.first,
+			let summary = SecCertificateCopySubjectSummary(leaf) as String? {
+			developer = developerName(summary, team: team)
+		}
+		return (team, platform != 0, developer)
+	}
+
+	/// "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)" → "Anthropic PBC";
+	/// nil for Apple's own certificates (the App Store's, macOS's).
+	public static func developerName(_ summary: String, team: String?) -> String? {
+		guard let colon = summary.range(of: ": "), summary.hasPrefix("Developer ID") || summary.hasPrefix("Apple Development")
+			|| summary.hasPrefix("Apple Distribution") else { return nil }
+		var name = String(summary[colon.upperBound...])
+		if let team, name.hasSuffix(" (\(team))") { name.removeLast(team.count + 3) }
+		name = name.trimmingCharacters(in: .whitespaces)
+		return name.isEmpty ? nil : name
+	}
+
+	/// com.anthropic.claude-code → Claude Code.
+	public static func nameFromIdentifier(_ id: String) -> String {
+		let last = id.split(separator: ".").last.map(String.init) ?? id
+		let words = last.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }
+		return words.isEmpty ? id : words.joined(separator: " ")
 	}
 }

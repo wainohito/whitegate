@@ -31,8 +31,9 @@ build:
 
 app:
 	rm -rf "$(APP)"
-	mkdir -p "$(APP)/Contents/MacOS"
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	cp $(BUILD)/WhiteGate "$(APP)/Contents/MacOS/WhiteGate"
+	cp icon/WhiteGate.icns "$(APP)/Contents/Resources/WhiteGate.icns"
 	cp data/WhiteGate-Info.plist "$(APP)/Contents/Info.plist"
 	codesign --force --sign - "$(APP)"
 
