@@ -105,8 +105,8 @@ final class Model: ObservableObject {
 	/// whitegated under launchd: "running", "stopped" (turned off, or not
 	/// started) or "missing" (not installed).
 	@Published var service = "running"
-	static let label = "org.whitegate.whitegated"
-	static let plist = "/Library/LaunchDaemons/org.whitegate.whitegated.plist"
+	nonisolated static let label = "org.whitegate.whitegated"
+	nonisolated static let plist = "/Library/LaunchDaemons/org.whitegate.whitegated.plist"
 
 	private var icons: [String: NSImage] = [:]
 	private var busy = false
@@ -194,7 +194,28 @@ final class Model: ObservableObject {
 		}
 	}
 
-	static func run(_ path: String, _ args: [String]) -> (status: Int32, out: String, err: String) {
+	nonisolated static let uninstaller = "/usr/local/libexec/whitegate/uninstall"
+
+	/// Takes WhiteGate Lite away (the uninstall script, as root: macOS asks
+	/// for an administrator's password); then this app quits, being gone.
+	func uninstall(keepLog: Bool, done: @escaping (String?) -> Void) {
+		let sh = "\(Self.uninstaller)" + (keepLog ? " --keep-log" : "")
+		let prompt = T("WhiteGate Lite wants to remove itself.", "WhiteGate Lite を取り除きます。")
+		let script = "do shell script \"\(sh)\" with administrator privileges with prompt \"\(prompt)\""
+		DispatchQueue.global(qos: .userInitiated).async {
+			let r = Self.run("/usr/bin/osascript", ["-e", script])
+			let failure = r.status == 0 || r.err.contains("-128") ? nil : r.err.trimmingCharacters(in: .whitespacesAndNewlines)
+			DispatchQueue.main.async {
+				if r.status == 0 {
+					_ = LoginItem.set(false)
+					NSApp.terminate(nil)
+				}
+				done(failure)
+			}
+		}
+	}
+
+	nonisolated static func run(_ path: String, _ args: [String]) -> (status: Int32, out: String, err: String) {
 		let p = Process()
 		p.executableURL = URL(fileURLWithPath: path)
 		p.arguments = args

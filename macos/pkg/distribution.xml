@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+	<title>WhiteGate Lite</title>
+	<welcome file="welcome.txt" mime-type="text/plain"/>
+	<license file="LICENSE.txt" mime-type="text/plain"/>
+	<options customize="never" require-scripts="true" hostArchitectures="x86_64,arm64"/>
+	<domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+	<volume-check>
+		<allowed-os-versions><os-version min="14.0"/></allowed-os-versions>
+	</volume-check>
+	<choices-outline>
+		<line choice="default"><line choice="org.whitegate.WhiteGateLite.pkg"/></line>
+	</choices-outline>
+	<choice id="default"/>
+	<choice id="org.whitegate.WhiteGateLite.pkg" visible="false">
+		<pkg-ref id="org.whitegate.WhiteGateLite.pkg"/>
+	</choice>
+	<pkg-ref id="org.whitegate.WhiteGateLite.pkg" version="@VERSION@" onConclusion="none">component.pkg</pkg-ref>
+</installer-gui-script>

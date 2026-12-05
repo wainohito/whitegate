@@ -1,0 +1,17 @@
+WhiteGate Lite
+
+どのプログラムがどこと通信しているかを記録して見せます。外からの接続を受け付けるかどうかも、サービスごとに決められます（最初は何も止めません）。
+
+入るもの:
+  /Applications/WhiteGate Lite.app       画面とメニューバーのアイコン
+  /usr/local/libexec/whitegate/whitegated   記録をするサービス（Mac の起動時に動きます）
+  /usr/local/bin/whitegatectl            コマンド
+
+取り除くとき: sudo /usr/local/libexec/whitegate/uninstall
+（または WhiteGate Lite の「設定」から）
+
+----
+
+WhiteGate Lite records which program connects where, and shows it. It can also decide, for each service, who may connect from outside (at first, nothing is refused).
+
+To take it away: sudo /usr/local/libexec/whitegate/uninstall (or from WhiteGate Lite's Settings).

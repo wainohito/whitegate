@@ -163,7 +163,7 @@ macOS のプログラムの名前（mobileactivationd、remoted…）からは�
 | L1 | whitegated の骨組み、通信の収集、アプリの特定、log.json、画面の「アプリ」「OS」「いまの通信」（済み） |
 | L2 | DNS・TLS・QUIC からホスト名、メニューバー、新しいアプリの通知、AI に聞く、設定画面（済み） |
 | L3 | 外からの受け付け（一覧、pf で誰でも・LAN 内だけ・受け付けない・時間限定、launchd のジョブの名前）、whitegatectl（済み） |
-| L4 | `.pkg` とアンインストール、README、GitHub Actions でのビルド |
+| L4 | `.pkg` とアンインストール、README、GitHub Actions でのビルド（済み。仮想マシンからの接続とダウンロードした `.pkg` の Gatekeeper は最初のリリースで確かめる） |
 | 後で | 広告・追跡のブロック（hosts か、ローカルの DNS 転送）、Network Extension 版への移行 |
 
 ## 先に確かめること（L1 の最初に小さく試す）

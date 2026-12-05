@@ -11,6 +11,9 @@ struct SettingsView: View {
 	@State private var working = false
 	@State private var atLogin = LoginItem.on
 	@State private var loginSaid: String?
+	@State private var askingRemove = false
+	@State private var keepLog = false
+	@State private var removeSaid: String?
 	@AppStorage(Notifier.appsKey) private var notifyApps = true
 	@AppStorage(Notifier.systemKey) private var notifySystem = false
 
@@ -73,6 +76,28 @@ struct SettingsView: View {
 					.fixedSize(horizontal: false, vertical: true)
 			}
 
+			Section(T("Remove", "取り除く")) {
+				Toggle(T("Keep the log, notes and rules", "記録・覚えた説明・受け付けの設定は残す"), isOn: $keepLog)
+				HStack(alignment: .firstTextBaseline) {
+					Text(T("Stops the service, takes its rules away, and removes the app and the command.",
+						"サービスを止め、受け付けの規則を外し、アプリとコマンドを取り除きます。"))
+						.font(.caption).foregroundStyle(.secondary)
+						.fixedSize(horizontal: false, vertical: true)
+					Spacer()
+					Button(T("Remove WhiteGate Lite…", "WhiteGate Lite を取り除く…")) { askingRemove = true }
+						.disabled(!FileManager.default.fileExists(atPath: Model.uninstaller))
+				}
+				if let removeSaid { Text(removeSaid).font(.caption).foregroundStyle(.red) }
+			}
+			.confirmationDialog(T("Remove WhiteGate Lite?", "WhiteGate Lite を取り除きますか？"), isPresented: $askingRemove) {
+				Button(T("Remove", "取り除く"), role: .destructive) {
+					model.uninstall(keepLog: keepLog) { removeSaid = $0 }
+				}
+			} message: {
+				Text(keepLog ? T("The log stays in /Library/Application Support/WhiteGate.", "記録は /Library/Application Support/WhiteGate に残ります。")
+					: T("The log is removed too, for good.", "記録も消えて、元に戻せません。"))
+			}
+
 			Section(T("Log", "記録")) {
 				Picker(T("What to clear", "消す範囲"), selection: $days) {
 					Text(T("Older than a day", "1 日より前のもの")).tag(1)
@@ -100,7 +125,7 @@ struct SettingsView: View {
 			}
 		}
 		.formStyle(.grouped)
-		.frame(width: 560, height: 560)
+		.frame(width: 560, height: 640)
 		.onAppear { model.checkService() }
 		.confirmationDialog(clearQuestion, isPresented: $askingClear) {
 			Button(T("Clear", "消す"), role: .destructive) {

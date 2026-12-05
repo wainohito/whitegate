@@ -1,0 +1,10 @@
+#!/bin/sh
+# WhiteGate Lite's installer, after the files: whitegated starts now and
+# whenever the Mac starts.
+LABEL=org.whitegate.whitegated
+PLIST=/Library/LaunchDaemons/$LABEL.plist
+/usr/sbin/chown root:wheel "$PLIST"
+/bin/chmod 644 "$PLIST"
+/bin/launchctl enable system/$LABEL
+/bin/launchctl bootstrap system "$PLIST" 2>/dev/null || /bin/launchctl kickstart -k system/$LABEL
+exit 0

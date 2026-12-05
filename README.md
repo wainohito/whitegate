@@ -18,6 +18,7 @@ WhiteGate は、どのアプリが・どこと通信しようとしているか�
 - 通信の記録は、そのパソコンの中にだけ保存します
 - ZacOS 9 JA（1.18.35+ja7 から）には、はじめから入っています
 - 画面は日本語の環境では日本語、それ以外では英語で表示します
+- **Mac 用の軽量版 WhiteGate Lite** もあります（通信の見える化と、外からの受け付けの管理。外への通信は止めません）。[macos/README.md](macos/README.md) を見てください
 
 ## 使える環境
 
@@ -183,6 +184,6 @@ sudo whitegatectl on | off
 - 設計方針：[docs/design.md](docs/design.md)
 - ZacOS 9 JA のヘルプ「セキュリティと WhiteGate」：ZacOS のヘルプセンター ▸ ZacOS ヘルプ
 
-ライセンス：MIT（[LICENSE](LICENSE)）。ただし macOS 版（`macos/`、準備中）は GPL-3.0（[macos/LICENSE](macos/LICENSE)）です。
+ライセンス：MIT（[LICENSE](LICENSE)）。ただし macOS 版（`macos/`）は GPL-3.0（[macos/LICENSE](macos/LICENSE)）です。
 「WhiteGate」の名前とアイコンを使う許可は含みません。改造して配るときは、別の名前とアイコンにしてください。
 貢献については [CONTRIBUTING.md](CONTRIBUTING.md) を見てください。

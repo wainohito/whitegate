@@ -25,6 +25,8 @@ firewall safely and understand what it is doing.
 
 WhiteGate shows itself in English, or in Japanese on a Japanese desktop.
 
+For the Mac there is **WhiteGate Lite**, a light version: it shows which program connects where and manages who may connect from outside, but does not block outgoing connections. See [macos/README.md](macos/README.md).
+
 ## What it runs on
 
 | Debian | CPU | File to download |
