@@ -28,7 +28,7 @@ WhiteGate.app（SwiftUI、ログインしたユーザーの権限で動く）
   └ メニューバー（MenuBarExtra）と通知
         │ Unix ソケット + JSON（メソッド名は D-Bus API と同じ：GetLog, GetListeners, SetServiceRule…）
 whitegated（Swift、root、/Library/LaunchDaemons で起動）
-  ├ 通信の収集：libproc で全プロセスのソケットを定期的に読む
+  ├ 通信の収集：NetworkStatistics（非公開）で新しい通信ごとに通知を受ける
   ├ 名前の解決：libpcap で DNS の応答（53 番）を読み、IP→ホスト名を TTL つきで保存
   ├ アプリの特定：pid → 実行ファイル → .app → 名前・アイコン・コード署名（Team ID、Apple 製か）
   ├ 外からの受け付け：待ち受けの一覧（libproc）、標準ファイアウォールと pf での制御
@@ -44,9 +44,15 @@ whitegatectl（Swift の CLI、同じソケットにつなぐ）
 
 ### 通信の収集
 
-- libproc（`proc_listpids` → `PROC_PIDLISTFDS` → `PROC_PIDFDSOCKETINFO`）を 1〜2 秒ごとに。
-  ほかのユーザーと root のプロセスを見るため、whitegated（root）が行う。
-- 制約：一瞬で終わる通信は取りこぼす。ログモードとしては実用の見込みだが、「すべてを記録する」とは書かない。
+- 非公開の NetworkStatistics フレームワーク（`nettop` やアクティビティモニタと同じ仕組み）を
+  dlopen で使い、新しい通信（source）ごとに通知を受ける。すべてのプロセスを見るため、whitegated（root）が行う。
+  試作で、短い通信も取りこぼさないことを確かめた（下の「試作の結果」）。
+- 通信先は、通信ができた直後の説明ではまだ空（`[::]:0`）のことがあるので、説明の更新を待って記録する。
+- 制約：Apple が公開していない仕組みなので、macOS の更新で変わるおそれがある。動かないときは
+  libproc を数秒ごとに読む方式に切り替える（短い通信は取りこぼす）。Mac App Store では使えない。
+- 待ち受けの一覧と、pid から実行ファイルをたどるのは libproc（`proc_pidpath`、`PROC_PIDFDSOCKETINFO`）。
+  すぐに終わったプロセスは実行ファイルをたどれず、名前だけになることがある。
+- T2 チップとの内部の通信（`fe80::aede:48ff:…` どうし）は一覧から外す。
 - 補助ヘルパー（`… Helper`）や XPC サービスは、親の .app にまとめて表示する。
 
 ### ホスト名
@@ -103,6 +109,25 @@ whitegatectl（Swift の CLI、同じソケットにつなぐ）
 
 ## 先に確かめること（L1 の最初に小さく試す）
 
-1. libproc で root やほかのユーザーのプロセスまで通信先を取れるか。1 秒ごとでどれだけ取りこぼすか。
+1. ~~libproc で root やほかのユーザーのプロセスまで通信先を取れるか。1 秒ごとでどれだけ取りこぼすか。~~
+   済み（2026-12-05）：NetworkStatistics を使う。下の「試作の結果」。
 2. pf のアンカー `com.apple/whitegate` が再起動やアップデートのあとも残るか。
 3. ad-hoc 署名の .app と LaunchDaemon が Gatekeeper の下で問題なく動くか。
+
+## 試作の結果（2026-12-05、macOS 15.6、Intel）
+
+試作は `macos/spikes/`（`sockets/`：libproc、`nstat/`：NetworkStatistics、`run-as-root.sh`）。
+`curl` で 20 回ずつ短い通信をして、何回を捉えたかを数えた。
+
+| 方式 | ループバック（数ミリ秒） | apple.com の HTTPS（0.1〜0.2 秒） | 見える範囲 |
+|---|---|---|---|
+| libproc、1 秒ごと | 0/20 | 1/20 | root なし：自分のプロセスだけ（669 中 284 は読めない）。root：すべて |
+| libproc、0.2 秒ごと | 0/20 | 18/20 | 同上。1 回の走査は 3〜4 ms、CPU は 1 コアの約 1.6% |
+| `nettop -L`、1 秒ごと | 0/20 | 7/20 | root なしでもすべて（Apple 専用の権限によるものと思われる） |
+| NetworkStatistics | 20/20 | 20/20 | root なし：自分のプロセスだけ。root：すべて（mDNSResponder、airportd、launchd なども） |
+
+- 結論：whitegated（root）は NetworkStatistics で通信を集める。libproc は待ち受けの一覧と、
+  pid から実行ファイルをたどるのに使う。
+- DNS の問い合わせ（mDNSResponder の UDP）は通信先が空のまま見えるので、ホスト名には予定どおり
+  libpcap で DNS の応答を読む必要がある。
+- まだ測っていないこと：通信の多いとき（ブラウザで重いページを開いたとき）の NetworkStatistics の負荷。

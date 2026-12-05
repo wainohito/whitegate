@@ -87,7 +87,8 @@
     新しいアプリの通知、外からの受け付けの管理（標準ファイアウォールと pf）、AI に聞く。
   - できないこと：アプリごとに外への通信を止めること、確認ダイアログ。
 - **実装**：Swift。UI は SwiftUI と AppKit（メニューバーは `MenuBarExtra`）。root で動く
-  whitegated（LaunchDaemon）が libproc と libpcap で通信を集め、アプリとは Unix ソケットと
+  whitegated（LaunchDaemon）が非公開の NetworkStatistics で通信を、libpcap で DNS の応答を集め
+  （試作の結果は macos-lite.md）、アプリとは Unix ソケットと
   JSON でつなぐ（メソッド名は D-Bus API に合わせる）。ルールとログの JSON の形は Linux 版に合わせ、
   アプリのキーはコード署名（Bundle ID、Team ID）にする。C のコードは持ち込まず、判定のロジックを
   Swift で書き直す。対応は macOS 14 以降、Universal Binary。署名は ad-hoc。
