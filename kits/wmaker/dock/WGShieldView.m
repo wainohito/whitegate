@@ -57,16 +57,16 @@ static void quadTo(NSBezierPath *p, NSPoint from, NSPoint c, NSPoint to)
     controlPoint2:NSMakePoint(to.x + (c.x - to.x) * 2 / 3, to.y + (c.y - to.y) * 2 / 3)];
 }
 
-- (NSBezierPath *)shieldInset:(CGFloat)in
+- (NSBezierPath *)shieldInset:(CGFloat)scale
 {
   NSBezierPath *p = [NSBezierPath bezierPath];
-  [p moveToPoint:P(512, 872, in)];
-  quadTo(p, P(512, 872, in), P(660, 872, in), P(790, 790, in));
-  [p lineToPoint:P(790, 560, in)];
-  [p curveToPoint:P(512, 140, in) controlPoint1:P(790, 320, in) controlPoint2:P(650, 200, in)];
-  [p curveToPoint:P(234, 560, in) controlPoint1:P(374, 200, in) controlPoint2:P(234, 320, in)];
-  [p lineToPoint:P(234, 790, in)];
-  quadTo(p, P(234, 790, in), P(364, 872, in), P(512, 872, in));
+  [p moveToPoint:P(512, 872, scale)];
+  quadTo(p, P(512, 872, scale), P(660, 872, scale), P(790, 790, scale));
+  [p lineToPoint:P(790, 560, scale)];
+  [p curveToPoint:P(512, 140, scale) controlPoint1:P(790, 320, scale) controlPoint2:P(650, 200, scale)];
+  [p curveToPoint:P(234, 560, scale) controlPoint1:P(374, 200, scale) controlPoint2:P(234, 320, scale)];
+  [p lineToPoint:P(234, 790, scale)];
+  quadTo(p, P(234, 790, scale), P(364, 872, scale), P(512, 872, scale));
   [p closePath];
   return p;
 }
