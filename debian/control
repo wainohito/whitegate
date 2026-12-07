@@ -13,9 +13,9 @@ Build-Depends: debhelper-compat (= 13),
                libpsl-dev,
                libsoup-3.0-dev,
                qt6-base-dev,
-               gnustep-make,
-               libgnustep-gui-dev,
-               gobjc
+               gnustep-make <!pkg.whitegate.nowmaker>,
+               libgnustep-gui-dev <!pkg.whitegate.nowmaker>,
+               gobjc <!pkg.whitegate.nowmaker>
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 
@@ -32,6 +32,7 @@ Description: personal firewall that allows only what you choose
 
 Package: whitegate-wmaker
 Architecture: linux-any
+Build-Profiles: <!pkg.whitegate.nowmaker>
 Depends: ${shlibs:Depends}, ${misc:Depends}, whitegate (= ${binary:Version}),
          gnustep-gui-runtime, gnustep-back
 Description: WhiteGate for Window Maker: Dock icon and NeXT look

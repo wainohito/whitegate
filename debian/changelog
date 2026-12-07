@@ -1,3 +1,16 @@
+whitegate (0.2.2) trixie; urgency=medium
+
+  * Linux 版・macOS 版とも、動作の変更はなし（パッケージの作り方だけ）。
+  * ビルドプロファイル pkg.whitegate.nowmaker を加える
+    （dpkg-buildpackage --build-profiles=pkg.whitegate.nowmaker）。whitegate パッケージ
+    だけを作り、Window Maker 用の whitegate-wmaker と、そのための Debian の
+    GNUstep（gnustep-make, libgnustep-gui-dev, gobjc）をビルド依存から外す。
+    独自の GNUstep を持つ NEXTSPACE-J は、Debian の GNUstep を入れられない
+    ため、これまでは別の chroot でビルドしていた。プロファイルなしのビルドは
+    これまでと同じ。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Mon, 07 Dec 2026 11:00:00 +0900
+
 whitegate (0.2.1) trixie; urgency=medium
 
   * Linux 版の変更はなし（macOS 版 WhiteGate Lite の修正にあわせて版を上げる）。

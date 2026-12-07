@@ -1,20 +1,29 @@
 #!/usr/bin/make -f
+# DEB_BUILD_PROFILES=pkg.whitegate.nowmaker (dpkg-buildpackage --build-profiles=...):
+# only the whitegate package, without the Window Maker kit and so without
+# Debian's GNUstep (NEXTSPACE-J has its own GNUstep and WhiteGate.app).
+ifneq (,$(filter pkg.whitegate.nowmaker,$(DEB_BUILD_PROFILES)))
+WMAKER :=
+else
+WMAKER := kits/wmaker
+endif
+
 %:
 	dh $@ --buildsystem=meson
 
 override_dh_auto_build:
 	dh_auto_build
-	$(MAKE) -C kits/wmaker
+	$(if $(WMAKER),$(MAKE) -C $(WMAKER))
 
 # The meson build is the whitegate package; the Window Maker kit is
 # whitegate-wmaker.
 override_dh_auto_install:
 	dh_auto_install --destdir=debian/whitegate
-	$(MAKE) -C kits/wmaker install DESTDIR=$(CURDIR)/debian/whitegate-wmaker
+	$(if $(WMAKER),$(MAKE) -C $(WMAKER) install DESTDIR=$(CURDIR)/debian/whitegate-wmaker)
 
 override_dh_auto_clean:
 	dh_auto_clean
-	-$(MAKE) -C kits/wmaker clean
+	$(if $(WMAKER),$(MAKE) -C $(WMAKER) clean || true)
 
 override_dh_auto_configure:
 	dh_auto_configure -- -Dui=true
