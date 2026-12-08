@@ -1,5 +1,5 @@
 #!/bin/sh
-# WhiteGate Lite's installer, after the files: whitegated starts now and
+# whitegated's package, after the files: whitegated starts now and
 # whenever the Mac starts.
 LABEL=org.whitegate.whitegated
 PLIST=/Library/LaunchDaemons/$LABEL.plist

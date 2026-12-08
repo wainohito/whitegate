@@ -79,8 +79,11 @@ struct SettingsView: View {
 			Section(T("Remove", "取り除く")) {
 				Toggle(T("Keep the log, notes and rules", "記録・覚えた説明・受け付けの設定は残す"), isOn: $keepLog)
 				HStack(alignment: .firstTextBaseline) {
-					Text(T("Stops the service, takes its rules away, and removes the app and the command.",
-						"サービスを止め、受け付けの規則を外し、アプリとコマンドを取り除きます。"))
+					Text(FileManager.default.fileExists(atPath: "/Applications/Olaireky.app")
+						? T("Removes the app. The service (whitegated) stays: Olaireky uses it.",
+							"アプリを取り除きます。サービス（whitegated）は Olaireky が使っているので残します。")
+						: T("Stops the service, takes its rules away, and removes the app and the command.",
+							"サービスを止め、受け付けの規則を外し、アプリとコマンドを取り除きます。"))
 						.font(.caption).foregroundStyle(.secondary)
 						.fixedSize(horizontal: false, vertical: true)
 					Spacer()

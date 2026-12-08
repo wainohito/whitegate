@@ -1,0 +1,4 @@
+#!/bin/sh
+# WhiteGate Lite's package, before the app: the name before WhiteGate Lite.
+/bin/rm -rf /Applications/WhiteGate.app
+exit 0

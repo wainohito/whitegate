@@ -75,6 +75,8 @@ sudo /usr/local/libexec/whitegate/uninstall --keep-log   # 記録は残す
 ```
 
 サービスを止めると、外からの受け付けの規則も外れます。
+記録をするサービス（whitegated）は [Olaireky](https://github.com/wainohito/olaireky)（通信量を見るアプリ）と共通です。
+Olaireky も入っていれば、サービスと記録は残し、WhiteGate Lite のアプリだけを取り除きます。
 
 ## ライセンス
 

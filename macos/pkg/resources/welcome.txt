@@ -7,11 +7,15 @@ WhiteGate Lite
   /usr/local/libexec/whitegate/whitegated   記録をするサービス（Mac の起動時に動きます）
   /usr/local/bin/whitegatectl            コマンド
 
+記録をするサービス（whitegated）は、Olaireky と共通です。もっと新しい版がすでに入っていれば、そちらをそのまま使います。
+
 取り除くとき: sudo /usr/local/libexec/whitegate/uninstall
-（または WhiteGate Lite の「設定」から）
+（または WhiteGate Lite の「設定」から。Olaireky も入っていれば、サービスは残します）
 
 ----
 
 WhiteGate Lite records which program connects where, and shows it. It can also decide, for each service, who may connect from outside (at first, nothing is refused).
 
-To take it away: sudo /usr/local/libexec/whitegate/uninstall (or from WhiteGate Lite's Settings).
+The service that records (whitegated) is shared with Olaireky: if a newer one is there already, it is kept.
+
+To take it away: sudo /usr/local/libexec/whitegate/uninstall (or from WhiteGate Lite's Settings). The service stays if Olaireky is there too.

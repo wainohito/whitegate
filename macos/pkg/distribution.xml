@@ -8,12 +8,19 @@
 	<volume-check>
 		<allowed-os-versions><os-version min="14.0"/></allowed-os-versions>
 	</volume-check>
+	<script><![CDATA[
+@CHOICE_JS@
+	]]></script>
 	<choices-outline>
-		<line choice="default"><line choice="org.whitegate.WhiteGateLite.pkg"/></line>
+		<line choice="whitegated"/>
+		<line choice="app"/>
 	</choices-outline>
-	<choice id="default"/>
-	<choice id="org.whitegate.WhiteGateLite.pkg" visible="false">
+	<choice id="whitegated" visible="false" selected="whitegatedNeeded()">
+		<pkg-ref id="org.whitegate.whitegated.pkg"/>
+	</choice>
+	<choice id="app" visible="false">
 		<pkg-ref id="org.whitegate.WhiteGateLite.pkg"/>
 	</choice>
-	<pkg-ref id="org.whitegate.WhiteGateLite.pkg" version="@VERSION@" onConclusion="none">component.pkg</pkg-ref>
+	<pkg-ref id="org.whitegate.whitegated.pkg" version="@VERSION@" onConclusion="none">whitegated.pkg</pkg-ref>
+	<pkg-ref id="org.whitegate.WhiteGateLite.pkg" version="@VERSION@" onConclusion="none">app.pkg</pkg-ref>
 </installer-gui-script>

@@ -189,6 +189,18 @@ macOS のプログラムの名前（mobileactivationd、remoted…）からは�
   README に手順を画像つきで書く。
 - Homebrew の公式 cask は使えない（公証していないアプリは受け付けられなくなる流れ）。
 - アンインストールのスクリプトを付ける：pf のアンカー、標準ファイアウォールの設定、LaunchDaemon を元に戻す。
+- 0.3.0 から（2026-12-08、Olaireky と whitegated を共有するため）：
+  - `.pkg` の中を 2 つのパッケージに分けた。`org.whitegate.whitegated.pkg`（whitegated、whitegatectl、LaunchDaemon の設定、
+    uninstall、version.plist）と `org.whitegate.WhiteGateLite.pkg`（アプリだけ）。`make daemon-pkg` で前者だけを作れ、
+    Olaireky のインストーラーはそれを同梱する。
+  - whitegated を入れるのは、入っているものが古いとき（`/usr/local/libexec/whitegate/version.plist` の版で比べる。
+    無ければ 0.3.0 より前とみなす）か、入っていないときだけ（`pkg/whitegated-choice.js`、両方のインストーラーで共通）。
+    `make install` も version.plist を書く。
+  - `uninstall` は既定で WhiteGate Lite を、`--app olaireky` で Olaireky を、`--all` で両方を取り除く。
+    whitegated（と記録）は、どちらのアプリも無くなったときだけ取り除く。
+  - 確かめたこと（2026-12-08）：0.2.x の whitegated が入った Mac に Olaireky の `.pkg` を入れると 0.3.0 に入れ替わる。
+    `uninstall --app olaireky` は WhiteGate Lite があるので whitegated を残す。もう一度入れると、同じ版の whitegated は
+    入れ直さない（ファイルの更新時刻が変わらない）。
 
 ## 段階
 

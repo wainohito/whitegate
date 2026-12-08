@@ -7,6 +7,8 @@
 #   sudo make uninstall   stop it and take it all away (the log too)
 #   make pkg              the installer, for Intel and Apple silicon:
 #                         .build/pkg/WhiteGate-Lite-VERSION.pkg
+#   make daemon-pkg       whitegated's own package, for the installers that
+#                         bring it (Olaireky's too): .build/pkg/whitegated.pkg
 #
 # Built here, it is signed ad hoc: nothing comes from the Internet, so
 # Gatekeeper has nothing to say about it.
@@ -27,7 +29,7 @@ APPNAME  := WhiteGate Lite.app
 APP      := $(BUILD)/$(APPNAME)
 APPS     := /Applications
 
-.PHONY: all build app test run install uninstall pkg
+.PHONY: all build app test run install uninstall pkg daemon-pkg universal
 
 all: build
 
@@ -60,6 +62,8 @@ install:
 	install -m 755 $(BUILD)/whitegated $(LIBEXEC)/whitegated
 	install -m 755 $(BUILD)/whitegatectl $(BIN)/whitegatectl
 	install -m 755 data/uninstall.sh $(LIBEXEC)/uninstall
+	sed 's/@VERSION@/$(VERSION)/' pkg/version.plist.in > $(LIBEXEC)/version.plist
+	chmod 644 $(LIBEXEC)/version.plist
 	install -m 644 -o root -g wheel data/$(LABEL).plist $(PLIST)
 	rm -rf "$(APPS)/$(APPNAME)" $(APPS)/WhiteGate.app
 	cp -R "$(APP)" "$(APPS)/$(APPNAME)"
@@ -71,31 +75,46 @@ install:
 uninstall:
 	@[ "$$(id -u)" = 0 ] || { echo "run: sudo make uninstall"; exit 1; }
 	-launchctl bootout system/$(LABEL) 2>/dev/null
-	rm -f $(PLIST) $(LIBEXEC)/whitegated $(LIBEXEC)/uninstall $(BIN)/whitegatectl /var/run/whitegate.sock
+	rm -f $(PLIST) $(LIBEXEC)/whitegated $(LIBEXEC)/uninstall $(LIBEXEC)/version.plist $(BIN)/whitegatectl /var/run/whitegate.sock
 	rm -rf "$(APPS)/$(APPNAME)" $(APPS)/WhiteGate.app
 	-rmdir $(LIBEXEC) 2>/dev/null
 	rm -rf "$(STATE)"
 	rm -f /var/log/whitegated.log
 
-# The installer: built for both kinds of Mac, laid out as installed, and the
-# scripts start whitegated. Signed ad hoc, as above: not by a Developer ID,
-# so macOS asks once to allow it (README).
-pkg:
+# The installers: built for both kinds of Mac, laid out as installed. Two
+# packages: whitegated (the service, which Olaireky's installer brings too)
+# and the app; the installer puts whitegated in only if the one there is
+# older (pkg/whitegated-choice.js). Signed ad hoc, as above: not by a
+# Developer ID, so macOS asks once to allow it (README).
+universal:
 	$(MAKE) build BUILD=$(UBUILD) SWIFTFLAGS="--arch arm64 --arch x86_64"
-	rm -rf $(PKGDIR)
-	mkdir -p $(PKGROOT)/usr/local/libexec/whitegate $(PKGROOT)/usr/local/bin \
-		$(PKGROOT)/Library/LaunchDaemons $(PKGROOT)/Applications $(PKGDIR)/resources
-	install -m 755 $(UBUILD)/whitegated $(PKGROOT)/usr/local/libexec/whitegate/whitegated
-	install -m 755 data/uninstall.sh $(PKGROOT)/usr/local/libexec/whitegate/uninstall
-	install -m 755 $(UBUILD)/whitegatectl $(PKGROOT)/usr/local/bin/whitegatectl
-	install -m 644 data/$(LABEL).plist $(PKGROOT)/Library/LaunchDaemons/$(LABEL).plist
-	ditto "$(UBUILD)/$(APPNAME)" "$(PKGROOT)/Applications/$(APPNAME)"
-	pkgbuild --root $(PKGROOT) --component-plist pkg/component.plist --scripts pkg/scripts \
+
+daemon-pkg: universal
+	rm -rf $(PKGDIR)/daemon-root $(PKGDIR)/whitegated.pkg
+	mkdir -p $(PKGDIR)/daemon-root/usr/local/libexec/whitegate $(PKGDIR)/daemon-root/usr/local/bin \
+		$(PKGDIR)/daemon-root/Library/LaunchDaemons
+	install -m 755 $(UBUILD)/whitegated $(PKGDIR)/daemon-root/usr/local/libexec/whitegate/whitegated
+	install -m 755 data/uninstall.sh $(PKGDIR)/daemon-root/usr/local/libexec/whitegate/uninstall
+	sed 's/@VERSION@/$(VERSION)/' pkg/version.plist.in > $(PKGDIR)/daemon-root/usr/local/libexec/whitegate/version.plist
+	install -m 755 $(UBUILD)/whitegatectl $(PKGDIR)/daemon-root/usr/local/bin/whitegatectl
+	install -m 644 data/$(LABEL).plist $(PKGDIR)/daemon-root/Library/LaunchDaemons/$(LABEL).plist
+	pkgbuild --root $(PKGDIR)/daemon-root --scripts pkg/daemon-scripts \
+		--identifier org.whitegate.whitegated.pkg --version $(VERSION) --install-location / \
+		--ownership recommended $(PKGDIR)/whitegated.pkg
+	@echo "$(PKGDIR)/whitegated.pkg ($(VERSION))"
+
+pkg: daemon-pkg
+	rm -rf $(PKGDIR)/app-root $(PKGDIR)/app.pkg $(PKGDIR)/resources
+	mkdir -p $(PKGDIR)/app-root/Applications $(PKGDIR)/resources
+	ditto --norsrc --noextattr "$(UBUILD)/$(APPNAME)" "$(PKGDIR)/app-root/Applications/$(APPNAME)"
+	pkgbuild --root $(PKGDIR)/app-root --component-plist pkg/component.plist --scripts pkg/app-scripts \
 		--identifier org.whitegate.WhiteGateLite.pkg --version $(VERSION) --install-location / \
-		--ownership recommended $(PKGDIR)/component.pkg
+		--ownership recommended $(PKGDIR)/app.pkg
 	cp pkg/resources/welcome.txt $(PKGDIR)/resources/
 	cp LICENSE $(PKGDIR)/resources/LICENSE.txt
-	sed 's/@VERSION@/$(VERSION)/' pkg/distribution.xml > $(PKGDIR)/distribution.xml
+	sed 's/@WGVERSION@/$(VERSION)/' pkg/whitegated-choice.js > $(PKGDIR)/choice.js
+	sed -e 's/@VERSION@/$(VERSION)/' -e '/@CHOICE_JS@/{' -e 'r $(PKGDIR)/choice.js' -e 'd' -e '}' \
+		pkg/distribution.xml > $(PKGDIR)/distribution.xml
 	productbuild --distribution $(PKGDIR)/distribution.xml --resources $(PKGDIR)/resources \
 		--package-path $(PKGDIR) "$(PKGDIR)/WhiteGate-Lite-$(VERSION).pkg"
 	@echo "$(PKGDIR)/WhiteGate-Lite-$(VERSION).pkg"

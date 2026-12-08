@@ -1,0 +1,12 @@
+#!/bin/sh
+# whitegated's package, before the files: whitegated is stopped, so its
+# program can be replaced (it takes its pf rules away as it stops).
+LABEL=org.whitegate.whitegated
+/bin/launchctl bootout system/$LABEL 2>/dev/null
+# bootout returns before the job is gone; bootstrap fails (5) until it is.
+i=0
+while /bin/launchctl print system/$LABEL >/dev/null 2>&1 && [ $i -lt 20 ]; do
+	sleep 0.5
+	i=$((i + 1))
+done
+exit 0

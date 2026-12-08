@@ -1,7 +1,0 @@
-#!/bin/sh
-# WhiteGate Lite's installer, before the files: whitegated is stopped, so
-# its program can be replaced (it takes its pf rules away as it stops).
-/bin/launchctl bootout system/org.whitegate.whitegated 2>/dev/null
-# The name before WhiteGate Lite.
-/bin/rm -rf /Applications/WhiteGate.app
-exit 0
