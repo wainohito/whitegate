@@ -122,7 +122,7 @@ whitegated を収集部として使い、インストーラーに同梱する。
 - 表（`Sources/WGCore/Traffic.swift`）：`apps`（プログラムと、それを動かしたユーザー）、
   `minutes`・`hours`・`days`（同じ列：時刻、プログラム、プロトコル、向き、相手、ポート、受信、送信、通信の数）、
   `usage`（whitegated 自身の CPU とメモリ、1 分ごと）。
-  相手は、分かれば名前（DNS・TLS・QUIC）、なければ IP。逆引きの名前は添えるだけで、まとめる単位にはしない。
+  相手は、分かれば名前（DNS・TLS・QUIC）、名前はないが何か分かっている相手（Apple のプライバシー中継など）は `(apple-relay)` のように 1 つにまとめ、それ以外は IP。逆引きの名前は添えるだけで、まとめる単位にはしない。
 - 残す期間：分ごとは 2 日、時間ごとは 90 日、日ごとは 2 年。古いものは 1 時間ごとに消す。`ClearLog` で一緒に消える。
 - API：`GetTraffic({since, until?, by: app|remote, where?, top?})` と
   `GetTrafficSeries({since, until?, step?, by: app|remote|total, app?, where?})`。since が負なら「今からその秒数前」。

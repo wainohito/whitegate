@@ -471,9 +471,12 @@ final class Daemon {
 		let port = f.dir == "in" ? (f.local?.port ?? 0) : r.port
 		let h = f.dir == "out" ? names.lookup(ip: r.ip, lport: f.local?.port) : nil
 		let byName = h.flatMap { $0.from == "ptr" ? nil : $0.name }
-		return Traffic.Target(proto: f.proto, dir: f.dir, remote: byName ?? r.ip, port: port, ip: r.ip,
-			host: h?.name, hostFrom: h?.from, place: Addr.place(local: f.local, remote: r, vm: vmNets),
-			known: Known.of(ip: r.ip, host: h?.name, port: port, dnsServers: dnsServers))
+		// An other end known without a name (Apple's privacy relay, the
+		// network's DNS server) is one, whatever its address: "(apple-relay)".
+		let known = Known.of(ip: r.ip, host: h?.name, port: port, dnsServers: dnsServers)
+		return Traffic.Target(proto: f.proto, dir: f.dir, remote: byName ?? known.map { "(\($0))" } ?? r.ip, port: port,
+			ip: r.ip, host: h?.name, hostFrom: h?.from, place: Addr.place(local: f.local, remote: r, vm: vmNets),
+			known: known)
 	}
 
 	/// Names the flow's record if its name has come since it was made (the
