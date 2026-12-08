@@ -567,7 +567,7 @@ final class Daemon {
 		case "GetTraffic", "GetTrafficSeries":
 			// GetTraffic({since, until?, by?: "app"|"remote", where?: [place], top?}):
 			//   the bytes each program (or other end) sent and received, most first.
-			// GetTrafficSeries({since, until?, step?, by?: "app"|"total", app?, where?}):
+			// GetTrafficSeries({since, until?, step?, by?: "app"|"remote"|"total", app?, where?}):
 			//   the same over time, slot by slot: points [[t, rx, tx]…].
 			// Times are seconds since 1970; since may be negative: seconds before now.
 			guard let traffic else { throw APIError("The traffic is not kept (see whitegated's log).") }
@@ -583,7 +583,7 @@ final class Daemon {
 					top: o["top"] as? Int ?? 3, mine: mine, now: now)
 			}
 			let by = o["by"] as? String ?? "app"
-			guard ["app", "total"].contains(by) else { throw APIError("by: app or total") }
+			guard ["app", "remote", "total"].contains(by) else { throw APIError("by: app, remote or total") }
 			return try traffic.series(since: since, until: o["until"] as? Int, step: o["step"] as? Int ?? 0, by: by,
 				app: o["app"] as? String, places: places, mine: mine, now: now)
 		case "GetConnections":

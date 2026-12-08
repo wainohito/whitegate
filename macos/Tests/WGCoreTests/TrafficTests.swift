@@ -34,6 +34,9 @@ final class TrafficTests: XCTestCase {
 		let remotes = rows[0]["remotes"] as! [[String: Any]]
 		XCTAssertEqual(remotes.map { $0["remote"] as? String }, ["video.example", "cdn.example"])
 		XCTAssertEqual(remotes[0]["rx"] as? Int, 1000)
+		let ports = rows[1]["ports"] as! [[String: Any]]
+		XCTAssertEqual(ports.first?["port"] as? Int, 993)
+		XCTAssertEqual(ports.first?["proto"] as? String, "tcp")
 	}
 
 	func testTotalsByRemote() throws {
@@ -100,6 +103,8 @@ final class TrafficTests: XCTestCase {
 		XCTAssertEqual(s["points"] as? [[Int]], [[t0, 30, 3]])
 		let total = try tr.series(since: t0, step: 300, by: "total", now: t0 + 600)["series"] as! [[String: Any]]
 		XCTAssertEqual(total[0]["points"] as? [[Int]], [[t0, 30, 3], [t0 + 300, 40, 4]])
+		let remotes = try tr.series(since: t0, step: 300, by: "remote", now: t0 + 600)["series"] as! [[String: Any]]
+		XCTAssertEqual(Set(remotes.compactMap { $0["remote"] as? String }), ["a.example", "b.example", "c.example"])
 	}
 
 	func testPruneAndClear() throws {

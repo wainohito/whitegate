@@ -308,6 +308,7 @@ public final class Traffic {
 			var tx = 0
 			var flows = 0
 			var parts: [String: (info: [String: Any], rx: Int, tx: Int)] = [:]
+			var ports: [String: (info: [String: Any], rx: Int, tx: Int)] = [:]
 		}
 		var groups: [String: Group] = [:]
 		for r in rows {
@@ -327,6 +328,10 @@ public final class Traffic {
 			p.rx += r.rx
 			p.tx += r.tx
 			g.parts[partKey] = p
+			var q = g.ports["\(r.proto)|\(r.dir)|\(r.port)"] ?? (["proto": r.proto, "dir": r.dir, "port": r.port], 0, 0)
+			q.rx += r.rx
+			q.tx += r.tx
+			g.ports["\(r.proto)|\(r.dir)|\(r.port)"] = q
 			groups[key] = g
 		}
 		let sorted = groups.values.sorted { $0.rx + $0.tx > $1.rx + $1.tx }
@@ -346,6 +351,12 @@ public final class Traffic {
 				return q
 			}
 			o[by == "remote" ? "app_count" : "remote_count"] = parts.count
+			o["ports"] = g.ports.values.sorted { $0.rx + $0.tx > $1.rx + $1.tx }.prefix(top).map { p -> [String: Any] in
+				var q = p.info
+				q["rx"] = p.rx
+				q["tx"] = p.tx
+				return q
+			}
 			return o
 		}
 		return ["since": since, "until": until ?? now, "step": step, "by": by, "rx": total.rx, "tx": total.tx,
@@ -353,7 +364,8 @@ public final class Traffic {
 	}
 
 	/// The bytes over time, slot by slot (step seconds, at least the
-	/// table's), by "app" or as one "total"; app: only that program.
+	/// table's), by "app", by "remote" (and place) or as one "total"; app:
+	/// only that program.
 	/// Slots with nothing are left out.
 	public func series(since: Int, until: Int? = nil, step: Int = 0, by: String = "app", app: String? = nil,
 		places: Set<String>? = nil, mine: (Int?) -> Bool = { _ in true },
@@ -362,8 +374,8 @@ public final class Traffic {
 		let step = max(step, tableStep)
 		var lines: [String: (info: [String: Any], points: [Int: (rx: Int, tx: Int)])] = [:]
 		for r in rows {
-			let key = by == "total" ? "" : "\(r.app["app"]!)|\(r.uid)"
-			var l = lines[key] ?? (by == "total" ? [:] : r.app, [:])
+			let key = by == "total" ? "" : by == "remote" ? "\(r.remote)|\(r.place)" : "\(r.app["app"]!)|\(r.uid)"
+			var l = lines[key] ?? (by == "total" ? [:] : by == "remote" ? ["remote": r.remote, "where": r.place] : r.app, [:])
 			// Days are slots of their own (local days are not all 86400 s long).
 			let slot = tableStep == 86400 && step == 86400 ? r.t : r.t - r.t % step
 			var p = l.points[slot] ?? (0, 0)

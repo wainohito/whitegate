@@ -125,7 +125,7 @@ whitegated を収集部として使い、インストーラーに同梱する。
   相手は、分かれば名前（DNS・TLS・QUIC）、なければ IP。逆引きの名前は添えるだけで、まとめる単位にはしない。
 - 残す期間：分ごとは 2 日、時間ごとは 90 日、日ごとは 2 年。古いものは 1 時間ごとに消す。`ClearLog` で一緒に消える。
 - API：`GetTraffic({since, until?, by: app|remote, where?, top?})` と
-  `GetTrafficSeries({since, until?, step?, by: app|total, app?, where?})`。since が負なら「今からその秒数前」。
+  `GetTrafficSeries({since, until?, step?, by: app|remote|total, app?, where?})`。since が負なら「今からその秒数前」。
   管理者でない人には、ほかの記録と同じく自分のプログラムの分だけを返す。
   `GetStatus` に `api: 2`、`features: ["traffic"]`、`usage`（CPU とメモリ）を足した。使う側はこれで対応を確かめる。
 - `whitegatectl traffic [1h|24h|7d|30d] [apps|hosts] [--all]`。
