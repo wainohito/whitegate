@@ -43,6 +43,13 @@ struct Flow {
 	var named = false  // its record has a name, or is a known other end
 	var rx: UInt64 = 0
 	var tx: UInt64 = 0
+	// Traffic: the counters as far as counted, and what is counted but not
+	// yet given to Traffic, by minute (given when the flow ends, or every
+	// minute: by then its name has usually come).
+	var countedRx: UInt64 = 0
+	var countedTx: UInt64 = 0
+	var unsettled: [Int: (rx: Int, tx: Int)] = [:]
+	var counted = false // counted as a flow in Traffic
 }
 
 /// What NetworkStatistics told, copied out of the C struct.
@@ -86,6 +93,13 @@ final class Daemon {
 	var ptrAsked: Set<String> = []
 	var collecting = "NetworkStatistics"
 	var timers: [DispatchSourceTimer] = []
+	/// How much each program sent and received (traffic.sqlite); nil if it cannot be opened.
+	var traffic: Traffic?
+	/// Flows seen first before this are older than whitegated: what they
+	/// carried before is not counted (it may have been, by the run before).
+	var baselineUntil = Date.distantFuture
+	var lastUsage = (t: 0, cpu: 0.0)
+	var usage: [String: Any] = [:]
 
 	let notes: Notes
 	/// Who may connect to the services waiting here (rules.json), and pf.
@@ -99,12 +113,19 @@ final class Daemon {
 		store = Store(path: (stateDir as NSString).appendingPathComponent("log.json"))
 		notes = Notes(path: (stateDir as NSString).appendingPathComponent("notes.json"))
 		inbound = Inbound(path: (stateDir as NSString).appendingPathComponent("rules.json"))
+		do {
+			traffic = try Traffic(path: (stateDir as NSString).appendingPathComponent("traffic.sqlite"))
+		} catch {
+			log("cannot keep the traffic: \(error)")
+		}
 	}
 
 	func start() throws {
 		scanListeners()
 		var err = [CChar](repeating: 0, count: 256)
 		let ctx = Unmanaged.passUnretained(self).toOpaque()
+		baselineUntil = Date().addingTimeInterval(5)
+		lastUsage = (Int(Date().timeIntervalSince1970), Self.cpuSeconds())
 		if wg_nstat_start({ f, ctx in
 			guard let f, let ctx else { return }
 			let d = Unmanaged<Daemon>.fromOpaque(ctx).takeUnretainedValue()
@@ -133,7 +154,10 @@ final class Daemon {
 		every(60) { self.applyInbound(verify: true) }
 		every(10) { self.scanInterfaces() }
 		every(10) { wg_nstat_refresh() }
-		every(60) { self.save() }
+		every(60) {
+			self.save()
+			self.saveTraffic()
+		}
 
 		let server = try Server(path: socketPath) { method, args, peer in
 			let admin = peer.isAdmin
@@ -153,6 +177,44 @@ final class Daemon {
 
 	func save() {
 		do { try store.save() } catch { log("cannot save the log: \(error)") }
+	}
+
+	/// Gives Traffic what the flows carried, writes it, and notes our own load.
+	func saveTraffic() {
+		guard let traffic else { return }
+		for s in flows.keys where !(flows[s]?.unsettled.isEmpty ?? true) {
+			settle(&flows[s]!)
+		}
+		do { try traffic.flush() } catch { log("cannot save the traffic: \(error)") }
+		let now = Int(Date().timeIntervalSince1970)
+		let cpu = Self.cpuSeconds()
+		if lastUsage.t > 0, now > lastUsage.t {
+			let percent = (cpu - lastUsage.cpu) / Double(now - lastUsage.t) * 100
+			let memory = Self.memory()
+			traffic.noteUsage(at: now, cpu: percent, memory: memory, flows: flows.count)
+			usage = ["cpu": (percent * 100).rounded() / 100, "memory": memory, "at": now]
+		}
+		lastUsage = (now, cpu)
+	}
+
+	/// CPU time used so far (user and system), in seconds.
+	static func cpuSeconds() -> Double {
+		var r = rusage()
+		getrusage(RUSAGE_SELF, &r)
+		func s(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }
+		return s(r.ru_utime) + s(r.ru_stime)
+	}
+
+	/// Memory in use (the footprint, as Activity Monitor shows it), in bytes.
+	static func memory() -> Int {
+		var info = task_vm_info_data_t()
+		var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+		let r = withUnsafeMutablePointer(to: &info) {
+			$0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+				task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+			}
+		}
+		return r == KERN_SUCCESS ? Int(info.phys_footprint) : 0
 	}
 
 	/// Reads names on the interfaces that are up; stops on those gone.
@@ -311,18 +373,29 @@ final class Daemon {
 	func handle(_ e: FlowEvent) {
 		if e.removed {
 			// A short flow: its TLS server name may have come since.
-			if var f = flows[e.source] { nameRecord(&f) }
+			if var f = flows[e.source] {
+				nameRecord(&f)
+				settle(&f)
+			}
 			flows[e.source] = nil
 			return
 		}
+		let fresh = flows[e.source] == nil
 		var f = flows[e.source] ?? {
 			// The program is looked up once, at once: it may be gone soon.
 			let p = apps.resolve(pid: e.pid, epid: e.epid, name: e.name)
 			return Flow(proc: p, proto: e.proto, local: nil, remote: nil, state: "", dir: "out")
 		}()
+		if fresh, Date() < baselineUntil {
+			// Older than whitegated: only what it carries from now on.
+			f.countedRx = e.rx
+			f.countedTx = e.tx
+			f.counted = true
+		}
 		f.state = e.state
 		f.rx = e.rx
 		f.tx = e.tx
+		count(&f, rx: e.rx, tx: e.tx)
 		if let l = e.local { f.local = l }
 		if let r = e.remote, !r.isUnset { f.remote = r }
 		if let l = f.local, f.proto == "tcp", listening.contains("\(e.pid)|tcp|\(l.port)") {
@@ -356,6 +429,51 @@ final class Daemon {
 			nameRecord(&f)
 		}
 		flows[e.source] = f
+	}
+
+	// MARK: - Traffic
+
+	/// Notes what the flow carried since its counters were last seen, in this minute.
+	func count(_ f: inout Flow, rx: UInt64, tx: UInt64) {
+		let drx = rx > f.countedRx ? Int(rx - f.countedRx) : 0
+		let dtx = tx > f.countedTx ? Int(tx - f.countedTx) : 0
+		f.countedRx = max(f.countedRx, rx)
+		f.countedTx = max(f.countedTx, tx)
+		guard drx > 0 || dtx > 0 else { return }
+		let now = Int(Date().timeIntervalSince1970)
+		let m = now - now % 60
+		var u = f.unsettled[m] ?? (0, 0)
+		u.rx += drx
+		u.tx += dtx
+		f.unsettled[m] = u
+	}
+
+	/// Gives Traffic what the flow carried and is not yet there, to where it
+	/// went as known now.
+	func settle(_ f: inout Flow) {
+		guard let traffic, !f.unsettled.isEmpty else { return }
+		let target = trafficTarget(f)
+		for m in f.unsettled.keys.sorted() {
+			let u = f.unsettled[m]!
+			traffic.add(at: m, proc: f.proc, target: target, rx: u.rx, tx: u.tx, newFlow: !f.counted)
+			f.counted = true
+		}
+		f.unsettled.removeAll()
+	}
+
+	/// Where the flow's bytes went: by name where known (not a reverse
+	/// lookup's), else by address; "" when NetworkStatistics never told it.
+	func trafficTarget(_ f: Flow) -> Traffic.Target {
+		guard let r = f.remote else {
+			return Traffic.Target(proto: f.proto, dir: f.dir, remote: "", port: 0,
+				place: f.local.map { Addr.isInternal($0) ? "internal" : "unknown" } ?? "unknown")
+		}
+		let port = f.dir == "in" ? (f.local?.port ?? 0) : r.port
+		let h = f.dir == "out" ? names.lookup(ip: r.ip, lport: f.local?.port) : nil
+		let byName = h.flatMap { $0.from == "ptr" ? nil : $0.name }
+		return Traffic.Target(proto: f.proto, dir: f.dir, remote: byName ?? r.ip, port: port, ip: r.ip,
+			host: h?.name, hostFrom: h?.from, place: Addr.place(local: f.local, remote: r, vm: vmNets),
+			known: Known.of(ip: r.ip, host: h?.name, port: port, dnsServers: dnsServers))
 	}
 
 	/// Names the flow's record if its name has come since it was made (the
@@ -432,7 +550,11 @@ final class Daemon {
 				"resting": false, "paused_until": 0, "collecting": collecting,
 				"flows": flows.values.filter { mine($0.proc.uid) }.count,
 				"records": store.records.values.filter { mine($0.uid) }.count,
-				"only_yours": !admin] as [String: Any]
+				"only_yours": !admin,
+				// What this whitegated can do, for the apps that use it (Olaireky):
+				// "traffic", GetTraffic and GetTrafficSeries.
+				"api": 2, "features": traffic == nil ? [] : ["traffic"],
+				"usage": usage] as [String: Any]
 		case "GetLog":
 			return store.json().filter { mine($0["uid"] as? Int) }.map(describe)
 		case "ClearLog":
@@ -440,7 +562,30 @@ final class Daemon {
 			// that time (seconds since 1970). Returns how many were forgotten.
 			let n = store.clear(before: args.first as? Int)
 			save()
+			do { try traffic?.clear(before: args.first as? Int) } catch { log("cannot clear the traffic: \(error)") }
 			return n
+		case "GetTraffic", "GetTrafficSeries":
+			// GetTraffic({since, until?, by?: "app"|"remote", where?: [place], top?}):
+			//   the bytes each program (or other end) sent and received, most first.
+			// GetTrafficSeries({since, until?, step?, by?: "app"|"total", app?, where?}):
+			//   the same over time, slot by slot: points [[t, rx, tx]…].
+			// Times are seconds since 1970; since may be negative: seconds before now.
+			guard let traffic else { throw APIError("The traffic is not kept (see whitegated's log).") }
+			let o = args.first as? [String: Any] ?? [:]
+			let now = Int(Date().timeIntervalSince1970)
+			var since = o["since"] as? Int ?? -3600
+			if since < 0 { since += now }
+			let places = (o["where"] as? [String]).map(Set.init)
+			if method == "GetTraffic" {
+				let by = o["by"] as? String ?? "app"
+				guard ["app", "remote"].contains(by) else { throw APIError("by: app or remote") }
+				return try traffic.totals(since: since, until: o["until"] as? Int, by: by, places: places,
+					top: o["top"] as? Int ?? 3, mine: mine, now: now)
+			}
+			let by = o["by"] as? String ?? "app"
+			guard ["app", "total"].contains(by) else { throw APIError("by: app or total") }
+			return try traffic.series(since: since, until: o["until"] as? Int, step: o["step"] as? Int ?? 0, by: by,
+				app: o["app"] as? String, places: places, mine: mine, now: now)
 		case "GetConnections":
 			return flows.compactMap { source, f -> [String: Any]? in
 				guard let r = f.remote, f.state != "Closed", f.state != "TimeWait", mine(f.proc.uid) else { return nil }
@@ -562,7 +707,7 @@ umask(0o077)
 if !asUser {
 	mkdir(stateDir, 0o700)
 	chmod(stateDir, 0o700)
-	for f in ["log.json", "notes.json", "rules.json"] { chmod((stateDir as NSString).appendingPathComponent(f), 0o600) }
+	for f in ["log.json", "notes.json", "rules.json", "traffic.sqlite", "traffic.sqlite-wal", "traffic.sqlite-shm"] { chmod((stateDir as NSString).appendingPathComponent(f), 0o600) }
 }
 let daemon = Daemon()
 do {
@@ -577,6 +722,7 @@ for sig in [SIGTERM, SIGINT] {
 	let s = DispatchSource.makeSignalSource(signal: sig, queue: daemon.queue)
 	s.setEventHandler {
 		daemon.save()
+		daemon.saveTraffic()
 		daemon.stopPF()
 		unlink(socketPath)
 		log("stopped")

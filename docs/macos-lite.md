@@ -106,6 +106,31 @@ whitegatectl（Swift の CLI、同じソケットにつなぐ）
     仮想マシンがアドレスを取れないので、DHCP のサーバー側の 67・547 番も常に通す。
   - 標準ファイアウォール（socketfilterfw）のアプリごとの許可は使わず、オン・オフの表示だけ。
 
+### 通信量の記録（2026-12-08、Olaireky のため）
+
+Olaireky（アプリ別の通信量を記録して見せるツール）の macOS 版は、
+whitegated を収集部として使い、インストーラーに同梱する。WhiteGate Lite の画面でも、あとで量を出せる。
+
+- NetworkStatistics の送受信バイト数（rxBytes、txBytes）を、通信ごとに前回との差で数える。
+  数えるのは TCP・UDP の中身（TLS や HTTP の分は入り、IP や TCP のヘッダは入らない）。
+  通信が終わる直前に最後のバイト数が届くので、短い通信も取りこぼさない（2026-12-08 に確かめた：
+  ローカルの 5 MB の取得で rx=5000204）。続いている通信は 10 秒ごとの問い合わせで数える。
+- 起動から 5 秒の間に見つかった通信（whitegated より前からあるもの）は、それまでの量を数えない。
+  前の whitegated がすでに数えているかもしれないため。
+- 数えた量は分ごとにためて、1 分ごとに `traffic.sqlite`（SQLite、WAL、root だけが読める）へまとめて書く。
+  通信先の名前は書くときに決める（TLS のサイト名は通信ができた少し後に届くため）。
+- 表（`Sources/WGCore/Traffic.swift`）：`apps`（プログラムと、それを動かしたユーザー）、
+  `minutes`・`hours`・`days`（同じ列：時刻、プログラム、プロトコル、向き、相手、ポート、受信、送信、通信の数）、
+  `usage`（whitegated 自身の CPU とメモリ、1 分ごと）。
+  相手は、分かれば名前（DNS・TLS・QUIC）、なければ IP。逆引きの名前は添えるだけで、まとめる単位にはしない。
+- 残す期間：分ごとは 2 日、時間ごとは 90 日、日ごとは 2 年。古いものは 1 時間ごとに消す。`ClearLog` で一緒に消える。
+- API：`GetTraffic({since, until?, by: app|remote, where?, top?})` と
+  `GetTrafficSeries({since, until?, step?, by: app|total, app?, where?})`。since が負なら「今からその秒数前」。
+  管理者でない人には、ほかの記録と同じく自分のプログラムの分だけを返す。
+  `GetStatus` に `api: 2`、`features: ["traffic"]`、`usage`（CPU とメモリ）を足した。使う側はこれで対応を確かめる。
+- `whitegatectl traffic [1h|24h|7d|30d] [apps|hosts] [--all]`。
+- 試した結果（root なし、2026-12-08）：whitegated 自身の負荷は CPU 0.1%、メモリ 3.8 MB（通信 13 本のとき）。
+
 ### OS の通信
 
 - `/System`、`/usr` 以下、Apple の署名（platform binary）のものを「OS」としてまとめる。

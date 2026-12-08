@@ -58,6 +58,7 @@ whitegatectl status                  # 状態
 whitegatectl apps                    # プログラムと通信先
 whitegatectl about Safari            # 何のプログラムか、どこと通信したか
 whitegatectl listening               # 外からの接続を待っているサービスと、その受け付け
+whitegatectl traffic 24h              # 直近 24 時間の、プログラムごとの送受信の量（hosts で通信先ごと）
 sudo whitegatectl inbound on         # 外からの受け付けを管理する
 sudo whitegatectl accept smbd lan    # ファイル共有を LAN 内だけに
 sudo whitegatectl allow sshd 2h      # リモートログインを 2 時間だけ誰でも

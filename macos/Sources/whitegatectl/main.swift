@@ -17,6 +17,9 @@ let usage = T("""
 	  forget-note PROGRAM    forget it
 	  listening              services waiting for connections
 	  sockets                every socket, as lsof -i, with what each is
+	  traffic [1h|24h|7d|30d] [apps|hosts] [--all]
+	                         how much each program (or other end) sent and received
+	                         (--all: inside this Mac too)
 	  log | now              the records / connections open now (JSON)
 	  clear [DAYS]           forget the log, or what is older than DAYS (administrators)
 	  inbound [on|off]       who may connect to the services here; manage it or not (administrators)
@@ -33,6 +36,9 @@ let usage = T("""
 	  forget-note プログラム 覚えた答えを消す
 	  listening              外からの接続を待っているサービス
 	  sockets                すべてのソケット（lsof -i と同じ範囲）と、その意味
+	  traffic [1h|24h|7d|30d] [apps|hosts] [--all]
+	                         プログラム（または通信先）ごとの送受信の量
+	                         （--all：この Mac の中の通信も含める）
 	  log | now              記録 / いまの通信（JSON）
 	  clear [日数]           記録を消す。日数を付けるとそれより前のものだけ（管理者）
 	  inbound [on|off]       外からの受け付けの設定。管理する・しない（管理者）
@@ -155,6 +161,12 @@ do {
 		let on = s["reading_names_on"] as? [String] ?? []
 		print(T("names read on", "名前を読んでいる所") + ": " + (on.isEmpty ? T("nowhere (needs root)", "なし（root で動かす必要があります）") : on.joined(separator: ", "))
 			+ "  " + T("names known", "覚えている名前") + ": \(s["names"] ?? 0)")
+		let features = s["features"] as? [String] ?? []
+		print(T("traffic kept", "通信量の記録") + ": " + (features.contains("traffic") ? T("yes", "あり") : T("no", "なし")))
+		if let u = s["usage"] as? [String: Any], let cpu = u["cpu"] as? Double {
+			print(T("whitegated's load", "whitegated の負荷") + String(format: ": CPU %.2f%%  ", cpu)
+				+ T("memory", "メモリ") + " " + Words.bytes(u["memory"] as? Int ?? 0))
+		}
 
 	case "apps":
 		let recs = try c.call("GetLog") as? [[String: Any]] ?? []
@@ -296,6 +308,42 @@ do {
 			}
 		}
 
+	case "traffic":
+		let words = args.dropFirst()
+		let spans = ["1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400]
+		let span = words.first { spans[$0] != nil } ?? "1h"
+		let byHost = words.contains("hosts")
+		var q: [String: Any] = ["since": -spans[span]!, "by": byHost ? "remote" : "app", "top": 3]
+		if !words.contains("--all") { q["where"] = ["internet", "lan", "vm", "unknown"] }
+		let o = try c.call("GetTraffic", [q]) as? [String: Any] ?? [:]
+		let rows = o["rows"] as? [[String: Any]] ?? []
+		func amount(_ o: [String: Any]) -> String {
+			"↓" + Words.bytes(o["rx"] as? Int ?? 0) + " ↑" + Words.bytes(o["tx"] as? Int ?? 0)
+		}
+		func share(_ part: [String: Any], of whole: [String: Any]) -> String {
+			let all = (whole["rx"] as? Int ?? 0) + (whole["tx"] as? Int ?? 0)
+			let n = (part["rx"] as? Int ?? 0) + (part["tx"] as? Int ?? 0)
+			return all > 0 ? "\(n * 100 / all)%" : ""
+		}
+		func remoteName(_ r: [String: Any]) -> String {
+			let name = r["remote"] as? String ?? ""
+			if name.isEmpty { return T("(not told)", "（相手不明）") }
+			if let h = r["host"] as? String, r["host_from"] as? String == "ptr" { return "\(name) (\(h)?)" }
+			return name
+		}
+		print(T("the last \(span)", "直近 \(span)") + "  " + amount(o)
+			+ (words.contains("--all") ? "" : "  " + T("(not counting inside this Mac: --all)", "（この Mac の中の通信は除く。--all で含める）")))
+		let width = min(28, rows.map { (byHost ? remoteName($0) : shownName($0)).count }.max() ?? 0)
+		for r in rows.prefix(30) {
+			let name = byHost ? remoteName(r) : shownName(r)
+			let padded = name.count < width ? name + String(repeating: " ", count: width - name.count) : String(name.prefix(width))
+			let parts = (r[byHost ? "apps" : "remotes"] as? [[String: Any]] ?? []).map {
+				"\(byHost ? shownName($0) : remoteName($0)) \(share($0, of: r))"
+			}
+			let more = (r[byHost ? "app_count" : "remote_count"] as? Int ?? 0) - parts.count
+			print("  \(padded)  \(amount(r))  " + parts.joined(separator: " · ") + (more > 0 ? T(" · \(more) more", " · 他 \(more)") : ""))
+		}
+		if rows.count > 30 { print(T("  … and \(rows.count - 30) more", "  …ほか \(rows.count - 30) 件")) }
 	case "log":
 		printJSON(try c.call("GetLog"))
 	case "now":
