@@ -54,6 +54,8 @@ install:
 	@[ "$$(id -u)" = 0 ] || { echo "run: sudo make install"; exit 1; }
 	@[ -x $(BUILD)/whitegated ] || { echo "run 'make' first (as yourself, not with sudo)"; exit 1; }
 	-launchctl bootout system/$(LABEL) 2>/dev/null
+	@# bootout returns before the job is gone; bootstrap fails (5) until it is.
+	@for i in 1 2 3 4 5 6 7 8 9 10; do launchctl print system/$(LABEL) >/dev/null 2>&1 || break; sleep 0.5; done
 	install -d -m 755 $(LIBEXEC) $(BIN)
 	install -m 755 $(BUILD)/whitegated $(LIBEXEC)/whitegated
 	install -m 755 $(BUILD)/whitegatectl $(BIN)/whitegatectl
@@ -62,7 +64,7 @@ install:
 	rm -rf "$(APPS)/$(APPNAME)" $(APPS)/WhiteGate.app
 	cp -R "$(APP)" "$(APPS)/$(APPNAME)"
 	launchctl enable system/$(LABEL)
-	launchctl bootstrap system $(PLIST)
+	launchctl bootstrap system $(PLIST) || launchctl kickstart -k system/$(LABEL)
 	@sleep 1
 	@$(BIN)/whitegatectl status
 

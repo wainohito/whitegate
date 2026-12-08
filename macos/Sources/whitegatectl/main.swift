@@ -333,10 +333,16 @@ do {
 		}
 		print(T("the last \(span)", "直近 \(span)") + "  " + amount(o)
 			+ (words.contains("--all") ? "" : "  " + T("(not counting inside this Mac: --all)", "（この Mac の中の通信は除く。--all で含める）")))
-		let width = min(28, rows.map { (byHost ? remoteName($0) : shownName($0)).count }.max() ?? 0)
+		// Columns as the terminal shows them: Japanese takes two places.
+		func columns(_ s: String) -> Int { s.unicodeScalars.reduce(0) { $0 + ($1.value >= 0x1100 ? 2 : 1) } }
+		func fit(_ s: String, _ w: Int) -> String {
+			var out = ""
+			for ch in s where columns(out + String(ch)) <= w { out.append(ch) }
+			return out + String(repeating: " ", count: w - columns(out))
+		}
+		let width = min(28, rows.prefix(30).map { columns(byHost ? remoteName($0) : shownName($0)) }.max() ?? 0)
 		for r in rows.prefix(30) {
-			let name = byHost ? remoteName(r) : shownName(r)
-			let padded = name.count < width ? name + String(repeating: " ", count: width - name.count) : String(name.prefix(width))
+			let padded = fit(byHost ? remoteName(r) : shownName(r), width)
 			let parts = (r[byHost ? "apps" : "remotes"] as? [[String: Any]] ?? []).map {
 				"\(byHost ? shownName($0) : remoteName($0)) \(share($0, of: r))"
 			}
