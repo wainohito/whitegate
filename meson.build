@@ -1,5 +1,5 @@
 project('whitegate', ['c', 'cpp'],
-  version: '0.2.2',
+  version: '0.3.0',
   license: 'MIT',
   default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=debugoptimized'])
 
@@ -15,6 +15,8 @@ nflog = dependency('libnetfilter_log')
 nfqueue = dependency('libnetfilter_queue')
 psl = dependency('libpsl')
 soup = dependency('libsoup-3.0')
+conntrack = dependency('libnetfilter_conntrack')
+sqlite = dependency('sqlite3')
 
 libexecdir = get_option('prefix') / get_option('libexecdir') / 'whitegate'
 defaultsdir = get_option('prefix') / get_option('datadir') / 'whitegate' / 'defaults.d'
@@ -24,12 +26,12 @@ wg_core = static_library('wgcore',
   'daemon/addr.c', 'daemon/dns.c', 'daemon/sockdiag.c', 'daemon/proc.c',
   'daemon/appinfo.c', 'daemon/store.c', 'daemon/nft.c', 'daemon/dbus.c',
   'daemon/attrib.c', 'daemon/rules.c', 'daemon/queue.c', 'daemon/site.c',
-  'daemon/adblock.c',
-  dependencies: [glib, gio, gio_unix, json_glib, mnl, nfqueue, psl, soup])
+  'daemon/adblock.c', 'daemon/traffic.c', 'daemon/conntrack.c',
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nfqueue, psl, soup, conntrack, sqlite])
 
 executable('whitegated', 'daemon/main.c',
   link_with: wg_core,
-  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog, nfqueue, psl, soup],
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog, nfqueue, psl, soup, conntrack, sqlite],
   install: true, install_dir: libexecdir)
 
 executable('whitegatectl', 'cli/whitegatectl.c',
@@ -51,6 +53,8 @@ test('dns', executable('test-dns', 'tests/test_dns.c', 'daemon/dns.c', 'daemon/a
   dependencies: [glib, json_glib], build_by_default: false))
 test('sockdiag', executable('test-sockdiag', 'tests/test_sockdiag.c', 'daemon/sockdiag.c',
   dependencies: [glib, json_glib, mnl], build_by_default: false))
+test('traffic', executable('test-traffic', 'tests/test_traffic.c',
+  link_with: wg_core, dependencies: [glib, gio, json_glib, sqlite], build_by_default: false))
 test('addr', executable('test-addr', 'tests/test_addr.c', 'daemon/addr.c',
   dependencies: [glib, json_glib], build_by_default: false))
 

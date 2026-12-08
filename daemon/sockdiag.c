@@ -139,6 +139,19 @@ static bool dumped(const WgTuple *t, uint32_t *inode, uid_t *uid) {
 	return hit;
 }
 
+/* Only the exact requests (cheap: no list of all sockets). */
+bool wg_sock_find(const WgTuple *t, uint32_t *inode, uid_t *uid) {
+	Collect c = { .one = true, .proto = t->proto };
+	if (nl && ((request(&c, t->family, t->proto, ~0u, t->local, t->lport, t->remote, t->rport, false) && c.inode) ||
+			(t->proto != IPPROTO_TCP &&
+			 request(&c, t->family, t->proto, ~0u, t->remote, t->rport, t->local, t->lport, false) && c.inode))) {
+		*inode = c.inode;
+		*uid = c.uid;
+		return true;
+	}
+	return false;
+}
+
 bool wg_sock_lookup(const WgTuple *t, uint32_t *inode, uid_t *uid) {
 	if (!nl) {
 		return false;

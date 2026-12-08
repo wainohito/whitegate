@@ -267,6 +267,23 @@ WgProc *wg_proc_for_socket(uint32_t inode, uid_t uid) {
 	return p;
 }
 
+WgProc *wg_proc_copy(const WgProc *p) {
+	WgProc *c = g_new0(WgProc, 1);
+	*c = *p;
+	c->exe = g_strdup(p->exe);
+	c->comm = g_strdup(p->comm);
+	c->cmdline = g_strdup(p->cmdline);
+	c->unit = g_strdup(p->unit);
+	c->kind = g_strdup(p->kind);
+	c->app_id = g_strdup(p->app_id);
+	c->desktop = g_strdup(p->desktop);
+	c->name = g_strdup(p->name);
+	c->name_ja = g_strdup(p->name_ja);
+	c->icon = g_strdup(p->icon);
+	c->package = g_strdup(p->package);
+	return c;
+}
+
 void wg_proc_free(WgProc *p) {
 	if (!p) {
 		return;

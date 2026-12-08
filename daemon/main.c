@@ -178,12 +178,19 @@ int main(int argc, char **argv) {
 		wg_nft_remove();
 		return 1;
 	}
+	/* The traffic: not needed for the rest, so a failure only stops it. */
+	char *traffic = g_build_filename(state, "traffic.sqlite", NULL);
+	if (wg_traffic_init(traffic)) {
+		wg_ct_start();
+	}
+	g_free(traffic);
 	g_unix_signal_add(SIGTERM, on_quit, NULL);
 	g_unix_signal_add(SIGINT, on_quit, NULL);
 	g_timeout_add_seconds(1, on_tick, NULL);
 	g_timeout_add_seconds(30, on_save, NULL);
 	g_message("WhiteGate %s: %s mode", WG_VERSION, wg_rules_mode());
 	g_main_loop_run(loop);
+	wg_ct_stop();
 	wg_nft_remove();
 	wg_store_save();
 	wg_adblock_save();

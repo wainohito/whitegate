@@ -57,6 +57,7 @@ typedef struct {
 } WgSock;
 bool wg_sock_init(void);
 bool wg_sock_lookup(const WgTuple *t, uint32_t *inode, uid_t *uid);
+bool wg_sock_find(const WgTuple *t, uint32_t *inode, uid_t *uid);
 /* Sockets of one family and protocol in the given states (1 << TCP_*). */
 GArray *wg_sock_dump(int family, uint8_t proto, uint32_t states);
 
@@ -66,6 +67,7 @@ WgProc *wg_proc_for_socket(uint32_t inode, uid_t uid);
 WgProc *wg_proc_for_pid(int pid);
 WgProc *wg_proc_unknown(uid_t uid, bool have_uid);
 void wg_proc_free(WgProc *p);
+WgProc *wg_proc_copy(const WgProc *p);
 void wg_proc_to_json(const WgProc *p, JsonBuilder *b);
 
 /* appinfo.c */
@@ -80,6 +82,38 @@ char *wg_store_json(void);
 void wg_store_clear(void);
 void wg_store_save(void);
 guint wg_store_generation(void);
+
+/* traffic.c: how much each program sent and received, and to where, over
+ * time (traffic.sqlite). */
+typedef struct {
+	const char *proto;     /* "tcp" or "udp" */
+	const char *dir;       /* "out" or "in" */
+	const char *remote;    /* what rows are grouped by: the name, else the address */
+	int port;              /* the other end's port; for "in", the port here */
+	const char *ip;
+	const char *host;
+	const char *host_from; /* "dns" */
+	const char *place;     /* "local", "lan" or "internet" */
+} WgTarget;
+bool wg_traffic_init(const char *path);
+void wg_traffic_add(gint64 t, const WgProc *p, const WgTarget *g, gint64 rx, gint64 tx, bool new_flow);
+bool wg_traffic_flush(void);
+void wg_traffic_clear(void);
+void wg_traffic_usage(gint64 t, double cpu, gint64 memory, gint64 flows);
+bool wg_traffic_ready(void);
+/* args: a JSON object (see dbus.c); admin: may see every user's programs,
+ * else only uid's. NULL with *error set when args are wrong. */
+char *wg_traffic_totals(const char *args, uid_t uid, bool admin, char **error);
+char *wg_traffic_series(const char *args, uid_t uid, bool admin, char **error);
+gint64 wg_traffic_day_start(gint64 t);
+
+/* conntrack.c: the bytes of each connection, from the kernel's connection
+ * tracking, counted to the program that opened it. */
+bool wg_ct_start(void);
+void wg_ct_stop(void);
+void wg_ct_note(const WgProc *p, const char *dir, const WgTuple *t, const char *host);
+/* whitegated's own load over the last minute (for GetStatus). */
+void wg_ct_usage_json(JsonBuilder *b);
 
 /* nft.c: the table for a mode ("log", "normal", "hard"). */
 bool wg_nft_apply(const char *mode);

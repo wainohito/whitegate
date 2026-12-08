@@ -1,3 +1,20 @@
+whitegate (0.3.0) trixie; urgency=medium
+
+  * 通信量の記録（Olaireky のため）。whitegated が、プログラムごと・通信先
+    ごとに受信・送信したバイト数を、1 分・1 時間・1 日の単位で
+    /var/lib/whitegate/traffic.sqlite に残す（2 日・90 日・2 年で消す）。
+    量はカーネルの接続の追跡（conntrack）の数え方から取る。whitegated は
+    起動時に nf_conntrack_acct を有効にする（それより前からの接続は数えない）。
+    どのプログラムかは、これまでどおり接続の最初のパケットで調べた結果を使う。
+  * D-Bus に GetTraffic と GetTrafficSeries を加える（macOS 版と同じ JSON）。
+    管理者（root と sudo のグループ）はすべての利用者の分を、ほかの利用者は
+    自分の分だけを見られる。GetStatus に api・features・usage（whitegated
+    自身の CPU とメモリ）を加える。ClearLog は通信量も消す。
+  * whitegatectl traffic [1h|24h|7d|30d] [apps|hosts] [--inside]。
+  * ビルド依存に libnetfilter-conntrack-dev と libsqlite3-dev を加える。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Tue, 08 Dec 2026 16:00:00 +0900
+
 whitegate (0.2.2) trixie; urgency=medium
 
   * Linux 版・macOS 版とも、動作の変更はなし（パッケージの作り方だけ）。

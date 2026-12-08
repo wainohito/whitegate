@@ -115,6 +115,9 @@ static void trim(void) {
 
 void wg_store_add(const WgProc *p, const char *dir, const WgTuple *t, const char *host, bool blocked) {
 	const bool out = strcmp(dir, "out") == 0;
+	if (!blocked) {
+		wg_ct_note(p, dir, t, host); /* whose its bytes are (conntrack.c) */
+	}
 	Rec probe = { 0 };
 	probe.app = p->app_id;
 	probe.dir = (char *)dir;

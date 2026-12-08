@@ -35,6 +35,8 @@ static const char XML[] =
 	"  <method name='Pause'><arg type='u' direction='in'/></method>"
 	"  <method name='AllowFor'><arg type='s' direction='in'/><arg type='u' direction='in'/></method>"
 	"  <method name='RegisterAgent'/>"
+	"  <method name='GetTraffic'><arg type='s' direction='in'/><arg type='s' direction='out'/></method>"
+	"  <method name='GetTrafficSeries'><arg type='s' direction='in'/><arg type='s' direction='out'/></method>"
 	"  <signal name='Changed'><arg type='s'/></signal>"
 	"  <signal name='Ask'><arg type='s'/></signal>"
 	"  <signal name='AskDone'><arg type='u'/></signal>"
@@ -60,6 +62,18 @@ static char *status_json(void) {
 	json_builder_add_int_value(b, (gint64)wg_dns_count());
 	json_builder_set_member_name(b, "version");
 	json_builder_add_string_value(b, WG_VERSION);
+	/* What this whitegated can do, for the apps that use it (Olaireky):
+	 * "traffic", GetTraffic and GetTrafficSeries. */
+	json_builder_set_member_name(b, "api");
+	json_builder_add_int_value(b, 2);
+	json_builder_set_member_name(b, "features");
+	json_builder_begin_array(b);
+	if (wg_traffic_ready()) {
+		json_builder_add_string_value(b, "traffic");
+	}
+	json_builder_end_array(b);
+	json_builder_set_member_name(b, "usage");
+	wg_ct_usage_json(b);
 	/* Whether it is stopping anything right now, and why not. */
 	json_builder_set_member_name(b, "desktops");
 	json_builder_add_int_value(b, wg_rules_agents());
@@ -227,30 +241,22 @@ static bool trusted_program(guint32 pid) {
 	return ok;
 }
 
-static bool may_change(const char *sender) {
+static bool sender_uid(const char *sender, guint32 *uid) {
 	GVariant *r = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
 		"org.freedesktop.DBus", "GetConnectionUnixUser", g_variant_new("(s)", sender),
 		G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
 	if (!r) {
 		return false;
 	}
-	guint32 uid = 0;
-	g_variant_get(r, "(u)", &uid);
+	g_variant_get(r, "(u)", uid);
 	g_variant_unref(r);
+	return true;
+}
+
+/* root, or in the group sudo (an administrator). */
+static bool administrator(guint32 uid) {
 	if (uid == 0) {
 		return true;
-	}
-	GVariant *p = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
-		"org.freedesktop.DBus", "GetConnectionUnixProcessID", g_variant_new("(s)", sender),
-		G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
-	if (!p) {
-		return false;
-	}
-	guint32 pid = 0;
-	g_variant_get(p, "(u)", &pid);
-	g_variant_unref(p);
-	if (!trusted_program(pid)) {
-		return false;
 	}
 	struct passwd *pw = getpwuid(uid);
 	struct group *gr = getgrnam("sudo");
@@ -266,6 +272,26 @@ static bool may_change(const char *sender) {
 		}
 	}
 	return false;
+}
+
+static bool may_change(const char *sender) {
+	guint32 uid = 0;
+	if (!sender_uid(sender, &uid)) {
+		return false;
+	}
+	if (uid == 0) {
+		return true;
+	}
+	GVariant *p = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+		"org.freedesktop.DBus", "GetConnectionUnixProcessID", g_variant_new("(s)", sender),
+		G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+	if (!p) {
+		return false;
+	}
+	guint32 pid = 0;
+	g_variant_get(p, "(u)", &pid);
+	g_variant_unref(p);
+	return trusted_program(pid) && administrator(uid);
 }
 
 /* The agents in desktop sessions: while one is there, someone can be
@@ -535,7 +561,29 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 		g_dbus_method_invocation_return_value(inv, NULL);
 		return;
 	}
-	if (strcmp(method, "GetStatus") == 0) {
+	if (strcmp(method, "GetTraffic") == 0 || strcmp(method, "GetTrafficSeries") == 0) {
+		/* GetTraffic({since, until?, by?: "app"|"remote", where?: [place], top?}):
+		 *   the bytes each program (or other end) sent and received, most first.
+		 * GetTrafficSeries({since, until?, step?, by?: "app"|"remote"|"total", app?, where?}):
+		 *   the same over time, slot by slot: points [[t, rx, tx]...].
+		 * Times are seconds since 1970; since may be negative: seconds before
+		 * now. An administrator sees every user's programs, others their own. */
+		const char *args = NULL;
+		g_variant_get(params, "(&s)", &args);
+		guint32 uid = (guint32)-1;
+		if (!sender_uid(sender, &uid)) {
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.NotAllowed", "Who is asking?");
+			return;
+		}
+		char *error = NULL;
+		json = strcmp(method, "GetTraffic") == 0 ? wg_traffic_totals(args, uid, administrator(uid), &error)
+			: wg_traffic_series(args, uid, administrator(uid), &error);
+		if (!json) {
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.Invalid", error);
+			g_free(error);
+			return;
+		}
+	} else if (strcmp(method, "GetStatus") == 0) {
 		json = status_json();
 	} else if (strcmp(method, "GetLog") == 0) {
 		json = wg_store_json();
@@ -545,6 +593,7 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 		json = sockets_json(true);
 	} else if (strcmp(method, "ClearLog") == 0) {
 		wg_store_clear();
+		wg_traffic_clear();
 		wg_dbus_changed("log");
 		g_dbus_method_invocation_return_value(inv, NULL);
 		return;

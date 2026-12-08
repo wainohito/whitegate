@@ -9,6 +9,9 @@
  *   whitegatectl pause [TIME]              stop nothing for a while
  *   whitegatectl resume
  *   whitegatectl on | off
+ *   whitegatectl traffic [1h|24h|7d|30d] [apps|hosts] [--inside]
+ *                                          how much each program (or other
+ *                                          end) sent and received
  *
  * NAME: a program (firefox, /usr/bin/curl), a Debian package
  * (package:wget) or a systemd service (ssh.service). TIME: 30s, 10m, 2h;
@@ -130,6 +133,106 @@ static void pending(void) {
 	json_node_unref(n);
 }
 
+/* Bytes as people read them: 938 B, 1.5 MB (decimal, as Olaireky shows them). */
+static char *bytes(gint64 n) {
+	static const char *const units[] = { "B", "kB", "MB", "GB", "TB" };
+	double v = (double)n;
+	int u = 0;
+	while (v >= 1000 && u < 4) {
+		v /= 1000;
+		u++;
+	}
+	return u == 0 ? g_strdup_printf("%" G_GINT64_FORMAT " B", n) : g_strdup_printf(v < 10 ? "%.1f %s" : "%.0f %s", v, units[u]);
+}
+
+/* s cut or padded to the given width on screen (wide characters count two). */
+static int cell(gunichar c) {
+	return g_unichar_iswide(c) ? 2 : 1;
+}
+
+static char *fit(const char *s, int width) {
+	int total = 0;
+	for (const char *p = s; *p; p = g_utf8_next_char(p)) {
+		total += cell(g_utf8_get_char(p));
+	}
+	GString *o = g_string_new(NULL);
+	int w = 0;
+	for (const char *p = s; *p; p = g_utf8_next_char(p)) {
+		const gunichar c = g_utf8_get_char(p);
+		if (total > width && w + cell(c) > width - 1) {
+			g_string_append(o, "…");
+			w++;
+			break;
+		}
+		g_string_append_unichar(o, c);
+		w += cell(c);
+	}
+	while (w++ < width) {
+		g_string_append_c(o, ' ');
+	}
+	return g_string_free(o, FALSE);
+}
+
+static void traffic(int argc, char **argv) {
+	const char *period = "24h", *by = "app";
+	bool inside = false;
+	for (int i = 2; i < argc; i++) {
+		if (strcmp(argv[i], "hosts") == 0) {
+			by = "remote";
+		} else if (strcmp(argv[i], "apps") == 0) {
+			by = "app";
+		} else if (strcmp(argv[i], "--inside") == 0) {
+			inside = true;
+		} else {
+			period = argv[i];
+		}
+	}
+	const gint64 since = strcmp(period, "1h") == 0 ? 3600 : strcmp(period, "7d") == 0 ? 7 * 86400
+		: strcmp(period, "30d") == 0 ? 30 * 86400 : 86400;
+	char *q = g_strdup_printf("{\"since\":%" G_GINT64_FORMAT ",\"by\":\"%s\",\"top\":1%s}", -since, by,
+		inside ? "" : ",\"where\":[\"internet\",\"lan\",\"unknown\"]");
+	GVariant *r = call("GetTraffic", g_variant_new("(s)", q), "(s)");
+	g_free(q);
+	const char *s = NULL;
+	g_variant_get(r, "(&s)", &s);
+	JsonParser *p = json_parser_new();
+	JsonObject *o = json_parser_load_from_data(p, s, -1, NULL) && JSON_NODE_HOLDS_OBJECT(json_parser_get_root(p))
+		? json_node_get_object(json_parser_get_root(p)) : NULL;
+	if (!o) {
+		fprintf(stderr, "whitegatectl: the answer isn't understood.\n");
+		exit(1);
+	}
+	char *rx = bytes(json_object_get_int_member_with_default(o, "rx", 0));
+	char *tx = bytes(json_object_get_int_member_with_default(o, "tx", 0));
+	printf("The last %s%s: received %s, sent %s%s\n", period, inside ? "" : " (not counting this computer itself)", rx, tx,
+		json_object_get_boolean_member_with_default(o, "only_yours", FALSE) ? " (your programs only)" : "");
+	g_free(rx);
+	g_free(tx);
+	const bool apps = strcmp(by, "app") == 0;
+	char *h1 = fit(apps ? "PROGRAM" : "OTHER END", 32);
+	const char *h3 = apps ? "MOSTLY WITH" : "MOSTLY BY";
+	printf("\n%s %9s %9s  %s\n", h1, "RECEIVED", "SENT", h3);
+	g_free(h1);
+	JsonArray *rows = json_object_get_array_member(o, "rows");
+	for (guint i = 0; rows && i < json_array_get_length(rows) && i < 30; i++) {
+		JsonObject *row = json_array_get_object_element(rows, i);
+		const char *name = apps ? json_object_get_string_member_with_default(row, "name", "?")
+			: json_object_get_string_member_with_default(row, "remote", "?");
+		JsonArray *parts = json_object_get_array_member(row, apps ? "remotes" : "apps");
+		JsonObject *top = parts && json_array_get_length(parts) ? json_array_get_object_element(parts, 0) : NULL;
+		const char *with = top ? json_object_get_string_member_with_default(top, apps ? "remote" : "name", "") : "";
+		const gint64 others = json_object_get_int_member_with_default(row, apps ? "remote_count" : "app_count", 0) - 1;
+		char *more = others > 0 ? g_strdup_printf("%s (+%" G_GINT64_FORMAT ")", with, others) : g_strdup(with);
+		char *n = fit(*name ? name : "(no other end)", 32);
+		char *a = bytes(json_object_get_int_member_with_default(row, "rx", 0));
+		char *b = bytes(json_object_get_int_member_with_default(row, "tx", 0));
+		printf("%s %9s %9s  %s\n", n, a, b, more);
+		g_free(n); g_free(a); g_free(b); g_free(more);
+	}
+	g_object_unref(p);
+	g_variant_unref(r);
+}
+
 static int usage(void) {
 	fprintf(stderr,
 		"usage: whitegatectl status | pending\n"
@@ -138,6 +241,7 @@ static int usage(void) {
 		"       sudo whitegatectl disallow NAME\n"
 		"       sudo whitegatectl pause [TIME] | resume\n"
 		"       sudo whitegatectl on | off\n"
+		"       whitegatectl traffic [1h|24h|7d|30d] [apps|hosts] [--inside]\n"
 		"TIME: 30s, 10m, 2h (15m if not given)\n");
 	return 2;
 }
@@ -152,6 +256,8 @@ int main(int argc, char **argv) {
 	const char *cmd = argc > 1 ? argv[1] : "status";
 	if (strcmp(cmd, "status") == 0) {
 		status();
+	} else if (strcmp(cmd, "traffic") == 0) {
+		traffic(argc, argv);
 	} else if (strcmp(cmd, "pending") == 0) {
 		pending();
 	} else if (strcmp(cmd, "answer") == 0 && argc >= 4) {
