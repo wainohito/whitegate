@@ -48,6 +48,7 @@ const char *wg_dns_name(int family, const uint8_t *addr);
 void wg_dns_remember(int family, const char *ip, const char *name);
 size_t wg_dns_count(void);
 
+#ifndef __HAIKU__
 /* sockdiag.c */
 typedef struct {
 	WgTuple t;
@@ -65,14 +66,19 @@ GArray *wg_sock_dump(int family, uint8_t proto, uint32_t states);
 WgProc *wg_proc_for_inode(uint32_t inode);
 WgProc *wg_proc_for_socket(uint32_t inode, uid_t uid);
 WgProc *wg_proc_for_pid(int pid);
+#endif
+
+/* proc.c (RenkuOS: team.cpp) */
 WgProc *wg_proc_unknown(uid_t uid, bool have_uid);
 void wg_proc_free(WgProc *p);
 WgProc *wg_proc_copy(const WgProc *p);
 void wg_proc_to_json(const WgProc *p, JsonBuilder *b);
 
+#ifndef __HAIKU__
 /* appinfo.c */
 void wg_appinfo_init(void);
 void wg_appinfo_fill(WgProc *p);
+#endif
 
 /* store.c: what was seen, by program, direction and other end. */
 void wg_store_init(const char *dir);
@@ -115,6 +121,7 @@ void wg_ct_note(const WgProc *p, const char *dir, const WgTuple *t, const char *
 /* whitegated's own load over the last minute (for GetStatus). */
 void wg_ct_usage_json(JsonBuilder *b);
 
+#ifndef __HAIKU__
 /* nft.c: the table for a mode ("log", "normal", "hard"). */
 bool wg_nft_apply(const char *mode);
 void wg_nft_remove(void);
@@ -126,6 +133,7 @@ void wg_tuple_fill(WgTuple *t, const uint8_t *src, const uint8_t *dst, const uin
 bool wg_tcp_syn_only(const WgTuple *t, const uint8_t *l4, int l4len);
 /* The program behind a connection, or a stand-in: never NULL. */
 WgProc *wg_attribute(const WgTuple *t, bool out);
+#endif
 
 /* rules.c */
 typedef enum { WG_ALLOW, WG_REJECT, WG_ASK } WgVerdict;
@@ -164,16 +172,21 @@ void wg_adblock_update(bool all);
 char *wg_adblock_json(void);
 bool wg_adblock_set(const char *json, char **error);
 
-/* queue.c */
+/* queue.c (RenkuOS: policy.c) */
+#ifndef __HAIKU__
 #define WG_QUEUE_OUT 2211
 #define WG_QUEUE_IN 2212
 #define WG_MARK_REJECT 0x5747aa02
 bool wg_queue_start(void);
+#endif
 bool wg_queue_answer(guint id, const char *json, char **error);
 char *wg_queue_pending_json(void);
 
-/* dbus.c */
+/* dbus.c (RenkuOS: ipc.c, over ports; the names are kept for the shared
+ * files) */
+#ifndef __HAIKU__
 void wg_dbus_init(GMainLoop *loop);
+#endif
 void wg_dbus_changed(const char *what);
 void wg_dbus_ask(const char *json);
 void wg_dbus_ask_done(guint id);
@@ -181,3 +194,7 @@ const char *wg_mode(void);
 
 /* json helpers */
 char *wg_json_finish(JsonBuilder *b);
+
+#ifdef __HAIKU__
+#include "../renku/daemon/haiku.h"
+#endif

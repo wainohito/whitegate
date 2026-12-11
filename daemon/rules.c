@@ -29,6 +29,10 @@
 #include <string.h>
 #include <time.h>
 
+#ifndef WG_LOCAL_DEFAULTS_DIR
+#define WG_LOCAL_DEFAULTS_DIR "/etc/whitegate/defaults.d"
+#endif
+
 static char *path;
 static JsonObject *root;
 static GHashTable *temporary; /* name -> Unix time it ends */
@@ -109,7 +113,7 @@ void wg_rules_init(const char *dir) {
 		root = json_object_new();
 		json_object_set_string_member(root, "mode", "normal");
 		load_defaults(WG_DEFAULTS_DIR);
-		load_defaults("/etc/whitegate/defaults.d");
+		load_defaults(WG_LOCAL_DEFAULTS_DIR);
 		member_object(root, "apps");
 		member_object(root, "services");
 		wg_rules_save();

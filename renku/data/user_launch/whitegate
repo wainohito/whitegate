@@ -1,0 +1,11 @@
+# WhiteGate at the desktop: asks about connections it doesn't know yet
+# (no window; the window opens from the Deskbar or the Applications menu).
+# Started again if it ends, so that someone can always be asked.
+target desktop {
+	service x-vnd.WhiteGate {
+		launch /boot/system/apps/WhiteGate --agent
+		on initial_volumes_mounted
+		legacy
+		no_safemode
+	}
+}

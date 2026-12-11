@@ -1,0 +1,62 @@
+{
+  "_comment": "WhiteGate's rules for the RenkuOS base system, used at the first start. Keys name a program's path or a package (package:NAME). Name lookups (DNS) and getting an address (DHCP) are always let through. Browsers (WebPositive; Firefox, by its package), mail (mail_daemon does the sending and fetching) and printing to the local network are allowed. Sharing, remote login (sshd) and the like are not here on purpose: the person allows them.",
+  "apps": {
+    "/boot/system/bin/pkgman": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/servers/package_daemon": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/apps/HaikuDepot": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/apps/SoftwareUpdater": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/servers/net_server": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/servers/dns_resolver_server": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/preferences/Time": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/apps/WebPositive": {
+      "net": "internet",
+      "ask": false
+    },
+    "package:firefox": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/servers/mail_daemon": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/preferences/Repositories": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/servers/print_server": {
+      "net": "lan",
+      "ask": false
+    },
+    "/boot/system/servers/print_addon_server": {
+      "net": "lan",
+      "ask": false
+    }
+  },
+  "services": {
+    "/boot/system/servers/net_server": {
+      "accept": "lan"
+    }
+  }
+}

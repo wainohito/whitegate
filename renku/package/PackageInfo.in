@@ -1,0 +1,34 @@
+name			whitegate
+version			@VERSION@-1
+architecture	x86_64
+summary			"A personal firewall that asks before apps connect"
+description		"WhiteGate watches the connections programs make. A connection the \
+rules don't allow yet is held while a window asks whether to allow it; the \
+answer can be remembered. It shows which apps reached which places, what \
+listens for connections from outside, and can block ad and tracker sites by \
+public filter lists.
+
+It needs RenkuOS's network/policy kernel module."
+packager		"wainohito"
+vendor			"WhiteGate"
+licenses {
+	"MIT"
+}
+copyrights {
+	"2026 wainohito"
+}
+provides {
+	whitegate = @VERSION@
+	app:WhiteGate = @VERSION@
+	cmd:whitegatectl = @VERSION@
+	cmd:whitegated = @VERSION@
+}
+requires {
+	haiku
+	net_policy >= 1
+	glib2
+	glib_networking
+	json_glib
+	libsoup3
+	libpsl
+}
