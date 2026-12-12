@@ -89,7 +89,7 @@ RenkuOS（x86_64）では `whitegate-<版>-1-x86_64.hpkg` を使います。Renk
 pkgman が `net_policy` が足りないと言ってインストールしません。
 
 ```sh
-pkgman install ./whitegate-0.3.0-1-x86_64.hpkg    # ファイル名はダウンロードしたものに合わせる
+pkgman install ./whitegate-0.3.0-2-x86_64.hpkg    # ファイル名はダウンロードしたものに合わせる
 ```
 
 インストールしたら、再起動してください。見張りの役目（whitegated）は起動の早いうちに動き始め、

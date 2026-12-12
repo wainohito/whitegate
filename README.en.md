@@ -108,7 +108,7 @@ so use **RenkuOS main (nightly) from December 11, 2026 or later**. On older
 versions, pkgman refuses it because `net_policy` is missing.
 
 ```sh
-pkgman install ./whitegate-0.3.0-1-x86_64.hpkg    # use the name of the file you downloaded
+pkgman install ./whitegate-0.3.0-2-x86_64.hpkg    # use the name of the file you downloaded
 ```
 
 Restart after installing. The part that watches (whitegated) starts early
