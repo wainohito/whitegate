@@ -3,14 +3,13 @@
 #include <Application.h>
 #include <Button.h>
 #include <GroupView.h>
-#include <GridLayout.h>
-#include <GridView.h>
 #include <LayoutBuilder.h>
 #include <MessageRunner.h>
 #include <Deskbar.h>
 #include <Screen.h>
 
 #include <algorithm>
+#include <math.h>
 #include <StringView.h>
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -135,16 +134,16 @@ QuestionWindow::QuestionWindow(const Json &question, int stacked)
 	texts->SetExplicitMinSize(BSize(440, B_SIZE_UNSET));
 	texts->AddChild(new Paragraph("title", head, true));
 
-	BGridView *gridView = new BGridView(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING);
-	BGridLayout *grid = gridView->GridLayout();
-	int32 row = 0;
+	/* The facts, a name and its value a line: the names as wide as the
+	 * widest of them, the values right after (as the Debian version's). */
+	std::vector<std::pair<BStringView *, BStringView *>> lines;
 	auto line = [&](const char *key, const BString &value) -> BStringView * {
 		if (value.IsEmpty()) {
 			return NULL;
 		}
+		BStringView *k = new BStringView(NULL, key);
 		BStringView *v = new BStringView(NULL, value.String());
-		grid->AddView(new BStringView(NULL, key), 0, row);
-		grid->AddView(v, 1, row++);
+		lines.push_back({ k, v });
 		return v;
 	};
 	BString place;
@@ -153,19 +152,30 @@ QuestionWindow::QuestionWindow(const Json &question, int stacked)
 	if (!*host) {
 		fServerName = line(T("Server name"), T("Looking up…"));
 	}
-	BStringView *ipKey = new BStringView(NULL, T("IP address"));
-	BStringView *ipValue = new BStringView(NULL, ip);
-	ipKey->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
-	ipValue->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
-	grid->AddView(ipKey, 0, row);
-	grid->AddView(ipValue, 1, row++);
+	BStringView *ipValue = line(T("IP address"), ip);
+	if (ipValue) {
+		lines.back().first->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
+		ipValue->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
+	}
 	BString use = PortUse(Int(q, "port"), Str(q, "proto"));
 	BString numbers;
 	numbers.SetToFormat("%lld/%s", (long long)Int(q, "port"), Str(q, "proto"));
 	line(T("For"), use.IsEmpty() ? numbers : use << " (" << numbers << ")");
 	line(T("Path"), Str(q, "exe"));
-	grid->SetColumnWeight(1, 1);
-	texts->AddChild(gridView);
+	float names = 0;
+	for (const auto &l : lines) {
+		names = std::max(names, be_plain_font->StringWidth(l.first->Text()));
+	}
+	BGroupView *facts = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	for (const auto &l : lines) {
+		l.first->SetExplicitSize(BSize(ceilf(names) + 4, B_SIZE_UNSET));
+		l.second->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		BGroupView *one = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
+		one->AddChild(l.first);
+		one->AddChild(l.second);
+		facts->AddChild(one);
+	}
+	texts->AddChild(facts);
 
 	if (!in) {
 		const bool newPlace = strcmp(Str(q, "ask"), "host") == 0;
@@ -221,7 +231,7 @@ QuestionWindow::QuestionWindow(const Json &question, int stacked)
 	BMessage tick(MSG_TICK);
 	fTick = new BMessageRunner(BMessenger(this), &tick, 1000000);
 
-	ResizeTo(600, 100);
+	ResizeTo(540, 100);
 	_FitHeight();
 	/* Top right, stacked, like other notices; beside the Deskbar when it
 	 * is there, not over it. */

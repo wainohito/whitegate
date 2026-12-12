@@ -1,4 +1,11 @@
 #include "Widgets.h"
+#include <File.h>
+#include <IconUtils.h>
+#include <Resources.h>
+#include <image.h>
+#include <map>
+#include <string>
+#include <string.h>
 
 #include <Alert.h>
 #include <Font.h>
@@ -186,4 +193,68 @@ void IconView::Draw(BRect) {
 	if (fBitmap) {
 		DrawBitmap(fBitmap, fBitmap->Bounds(), Bounds(), B_FILTER_BITMAP_BILINEAR);
 	}
+}
+
+static BBitmap *systemIcon(const char *name, float size) {
+	image_info info;
+	int32 cookie = 0;
+	bool found = false;
+	while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
+		if (strstr(info.name, "libbe.so")) {
+			found = true;
+			break;
+		}
+	}
+	if (!found) {
+		return NULL;
+	}
+	BFile file(info.name, B_READ_ONLY);
+	BResources resources;
+	if (resources.SetTo(&file) != B_OK) {
+		return NULL;
+	}
+	size_t length = 0;
+	const void *data = resources.LoadResource(B_VECTOR_ICON_TYPE, name, &length);
+	BBitmap *b = new BBitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32);
+	if (!data || BIconUtils::GetVectorIcon((const uint8 *)data, length, b) != B_OK) {
+		delete b;
+		return NULL;
+	}
+	return b;
+}
+
+/* A green tick, drawn (the system has none). */
+static BBitmap *tick(float size) {
+	BBitmap *b = new BBitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32, true);
+	BView *v = new BView(b->Bounds(), "tick", B_FOLLOW_NONE, 0);
+	b->AddChild(v);
+	b->Lock();
+	v->SetHighColor(make_color(0, 0, 0, 0));
+	v->SetDrawingMode(B_OP_COPY);
+	v->FillRect(v->Bounds());
+	v->SetDrawingMode(B_OP_ALPHA);
+	v->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	v->SetHighColor(make_color(46, 150, 66));
+	v->SetPenSize(size / 6.5f);
+	v->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+	const float k = size / 20;
+	BPoint points[] = { BPoint(3.5f * k, 10.5f * k), BPoint(8 * k, 15.5f * k), BPoint(16.5f * k, 4 * k) };
+	v->StrokePolygon(points, 3, false);
+	v->Sync();
+	b->Unlock();
+	b->RemoveChild(v);
+	delete v;
+	return b;
+}
+
+BBitmap *StatusBitmap(const char *kind, float size) {
+	static std::map<std::string, BBitmap *> made;
+	const std::string key = std::string(kind) + "/" + std::to_string((int)size);
+	auto it = made.find(key);
+	if (it != made.end()) {
+		return it->second;
+	}
+	BBitmap *b = strcmp(kind, "ok") == 0 ? tick(size) : systemIcon(kind, size);
+	made[key] = b;
+	return b;
 }

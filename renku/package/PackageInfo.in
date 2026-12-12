@@ -1,5 +1,5 @@
 name			whitegate
-version			@VERSION@-1
+version			@VERSION@-@REV@
 architecture	x86_64
 summary			"A personal firewall that asks before apps connect"
 description		"WhiteGate watches the connections programs make. A connection the \

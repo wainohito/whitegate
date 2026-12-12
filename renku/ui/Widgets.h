@@ -43,4 +43,9 @@ private:
 	BBitmap *fBitmap;
 };
 
+/* The picture at the start of the window's banner, as the Debian version's:
+ * KIND "ok" (a green tick), "info", "warn" or "stop" (the system's own, as
+ * in its alerts). Kept: don't delete it. */
+BBitmap *StatusBitmap(const char *kind, float size);
+
 #endif

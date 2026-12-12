@@ -10,6 +10,7 @@
 #include <MenuItem.h>
 #include <MessageRunner.h>
 #include <PopUpMenu.h>
+#include <Roster.h>
 #include <StringView.h>
 #include <TabView.h>
 #include <stdio.h>
@@ -29,7 +30,8 @@ enum {
 	MSG_MODE = 'mMod',
 	MSG_START = 'mSta',
 	MSG_CLEAR = 'mClr',
-	MSG_PAGE = 'mPag'
+	MSG_PAGE = 'mPag',
+	MSG_HELP = 'mHlp'
 };
 
 /* Tells the window when another page is chosen. */
@@ -48,7 +50,7 @@ static const char *const kModes[][2] = {
 	{ "off", "Off" }, { "log", "Log only" }, { "normal", "Protect (ask first)" }, { "hard", "Strict" } };
 
 MainWindow::MainWindow()
-		: BWindow(BRect(60, 60, 1160, 700), T("WhiteGate"), B_DOCUMENT_WINDOW,
+		: BWindow(BRect(60, 60, 939, 599), T("WhiteGate"), B_DOCUMENT_WINDOW,
 			B_ASYNCHRONOUS_CONTROLS),
 		fSettle(NULL), fNowTimer(NULL) {
 	BMenuBar *bar = new BMenuBar("menu");
@@ -56,8 +58,13 @@ MainWindow::MainWindow()
 	file->AddItem(new BMenuItem(T("Refresh"), new BMessage(MSG_REFRESH), 'R'));
 	file->AddItem(new BMenuItem(T("Clear the record…"), new BMessage(MSG_CLEAR)));
 	file->AddSeparatorItem();
+	/* Close, not Quit as in the Debian version: the window shares its
+	 * program with the part that asks (B_SINGLE_LAUNCH), which must stay. */
 	file->AddItem(new BMenuItem(T("Close"), new BMessage(B_QUIT_REQUESTED), 'W'));
 	bar->AddItem(file);
+	BMenu *help = new BMenu(Japanese() ? "ヘルプ" : "Help");
+	help->AddItem(new BMenuItem(Japanese() ? "WhiteGate のヘルプ" : "WhiteGate Help", new BMessage(MSG_HELP)));
+	bar->AddItem(help);
 
 	fBannerTitle = new Paragraph("title", "", true);
 	fBannerText = new Paragraph("text", "");
@@ -71,16 +78,26 @@ MainWindow::MainWindow()
 	}
 	fMode = new BMenuField("mode", T("Mode:"), modes);
 	fStart = new BButton(T("Start protecting…"), new BMessage(MSG_START));
+	/* As the Debian version's: a picture of the state, what it means, and
+	 * the mode at the right (with the one step to take from log mode). */
+	fIcon = new IconView(StatusBitmap("info", 20), 20);
 	BBox *banner = new BBox("banner");
-	BGroupView *inside = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	BGroupView *inside = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(inside)
 		.SetInsets(B_USE_SMALL_INSETS)
-		.Add(fBannerTitle)
-		.Add(fBannerText)
-		.AddGroup(B_HORIZONTAL)
-			.Add(fMode)
+		.AddGroup(B_VERTICAL, 0, 0)
+			.Add(fIcon)
 			.AddGlue()
+		.End()
+		.AddGroup(B_VERTICAL, B_USE_HALF_ITEM_SPACING, 1)
+			.Add(fBannerTitle)
+			.Add(fBannerText)
+			.AddGlue()
+		.End()
+		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 0)
+			.Add(fMode)
 			.Add(fStart)
+			.AddGlue()
 		.End();
 	banner->AddChild(inside);
 	banner->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -111,7 +128,7 @@ MainWindow::MainWindow()
 			.Add(fTabs, 1)
 			.Add(fStatus, 0)
 		.End();
-	SetSizeLimits(700, 4000, 480, 4000);
+	SetSizeLimits(640, 4000, 420, 4000);
 	SetNamesListener(BMessenger(this));
 	_Refresh();
 }
@@ -137,6 +154,7 @@ void MainWindow::_Refresh() {
 		fModeNow = "";
 		SetParagraph(fBannerTitle, T("The WhiteGate service isn't running."));
 		SetParagraph(fBannerText, T("It starts with the system. Restart the computer to start it again."));
+		fIcon->SetBitmap(StatusBitmap("stop", 20));
 		fMode->SetEnabled(false);
 		return;
 	}
@@ -156,12 +174,14 @@ void MainWindow::_Refresh() {
 	const BString policy = Str(s, "policy");
 	if (fModeNow != "off" && !policy.IsEmpty() && policy != "ok") {
 		SetVisible(fStart, false);
+		fIcon->SetBitmap(StatusBitmap("warn", 20));
 		SetParagraph(fBannerTitle, T("Not protecting: this system can't hold connections, so WhiteGate stops nothing."));
 		SetParagraph(fBannerText, policy == "missing"
 			? T("This RenkuOS lacks the network policy module (network/policy) WhiteGate needs. Update RenkuOS to a version that has it.")
 			: policy == "busy" ? T("Another firewall is in charge of connections. Stop it to use WhiteGate.")
 			: T("WhiteGate couldn't take charge of connections. Restart the computer."));
 	} else if (fModeNow == "off") {
+		fIcon->SetBitmap(StatusBitmap("stop", 20));
 		SetParagraph(fBannerTitle, T("WhiteGate is off: nothing is checked or recorded."));
 		SetParagraph(fBannerText, T("Choose a mode to turn it on again."));
 	} else if (paused) {
@@ -170,15 +190,19 @@ void MainWindow::_Refresh() {
 		localtime_r(&t, &at);
 		char hm[16];
 		strftime(hm, sizeof(hm), "%H:%M", &at);
+		fIcon->SetBitmap(StatusBitmap("warn", 20));
 		SetParagraph(fBannerTitle, Fmt(T("Paused until %1: nothing is stopped meanwhile."), hm));
 		SetParagraph(fBannerText, T("Protection starts again by itself (or: whitegatectl resume)."));
 	} else if (log) {
+		fIcon->SetBitmap(StatusBitmap("info", 20));
 		SetParagraph(fBannerTitle, T("Log mode: recording only, nothing is blocked. Use the computer as usual for a while."));
 		SetParagraph(fBannerText, T("Open the apps you use and check for software updates once. You can choose later what to allow."));
 	} else if (fModeNow == "hard") {
+		fIcon->SetBitmap(StatusBitmap("warn", 20));
 		SetParagraph(fBannerTitle, T("Strict: only what is allowed can connect. Nothing is asked."));
 		SetParagraph(fBannerText, T("Allow a new app here before using it."));
 	} else {
+		fIcon->SetBitmap(StatusBitmap("ok", 20));
 		SetParagraph(fBannerTitle, T("Protecting: anything not allowed is asked about before it connects."));
 		SetParagraph(fBannerText, T("Change what is allowed in Apps, System and Open to Others."));
 	}
@@ -310,6 +334,14 @@ void MainWindow::MessageReceived(BMessage *message) {
 	case MSG_CLEAR:
 		_ClearLog();
 		break;
+	case MSG_HELP: {
+		/* The project's page explains it, as in the Debian version. */
+		const char *url = Japanese() ? "https://github.com/wainohito/whitegate#renkuos"
+			: "https://github.com/wainohito/whitegate/blob/main/README.en.md#renkuos";
+		const char *args[] = { url, NULL };
+		be_roster->Launch("application/x-vnd.Be.URL.https", 1, (char **)args);
+		break;
+	}
 	case MSG_SHOW_MAIN:
 		ShowPage(message->GetString("page", NULL));
 		if (IsHidden()) {

@@ -18,3 +18,4 @@
 { "Another firewall is in charge of connections. Stop it to use WhiteGate.", "別のファイアウォールが通信を管理しています。WhiteGate を使うには、そちらを止めてください。" },
 { "WhiteGate couldn't take charge of connections. Restart the computer.", "WhiteGate が通信の管理を始められませんでした。コンピュータを再起動してください。" },
 { "Not protecting: this system can't hold connections.", "保護できていません（このシステムでは通信を止められません）" },
+{ "Software updates", "ソフトウェアの更新" },

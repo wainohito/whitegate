@@ -7,7 +7,9 @@
 VERSION := $(shell sed -n "s/^  version: '\(.*\)',/\1/p" ../../meson.build)
 BUILD = ../../../build
 STAGE = $(BUILD)/hpkg
-NAME = whitegate-$(VERSION)-1-x86_64.hpkg
+# The package's revision: a new build of the same version.
+REV ?= 2
+NAME = whitegate-$(VERSION)-$(REV)-x86_64.hpkg
 VM ?= renkuvm
 SSH_CONFIG ?= ../../../vm/ssh_config
 
@@ -28,7 +30,7 @@ stage: programs
 	cp ../data/user_launch/whitegate $(STAGE)/data/user_launch/
 	cp ../data/defaults/*.json $(STAGE)/data/whitegate/defaults.d/
 	ln -s ../../../../apps/WhiteGate $(STAGE)/data/deskbar/menu/Applications/WhiteGate
-	sed "s/@VERSION@/$(VERSION)/g" PackageInfo.in > $(STAGE)/.PackageInfo
+	sed -e "s/@VERSION@/$(VERSION)/g" -e "s/@REV@/$(REV)/g" PackageInfo.in > $(STAGE)/.PackageInfo
 
 hpkg: stage
 	tar -C $(STAGE) -cf - . | ssh -F $(SSH_CONFIG) $(VM) 'rm -rf /tmp/wg-hpkg && mkdir /tmp/wg-hpkg && tar -C /tmp/wg-hpkg -xf -'

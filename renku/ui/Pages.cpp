@@ -4,6 +4,8 @@
 #include <CheckBox.h>
 #include <ColumnListView.h>
 #include <ColumnTypes.h>
+#include <ControlLook.h>
+#include <Messenger.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>
@@ -33,6 +35,7 @@ enum {
 	MSG_GROUPING = 'pGrp',
 	MSG_LISTENER = 'pLsn',
 	MSG_ACCEPT = 'pAcc',
+	MSG_ACCEPT_MENU = 'pAcM',
 	MSG_DETAILS = 'pDet',
 	MSG_PLACE = 'pPlc'
 };
@@ -131,10 +134,11 @@ LogPage::LogPage(const char *kind)
 	fEmpty = new BStringView("empty", T("No records yet. Use the computer for a while and they appear here."));
 	fPrograms = makeList("programs");
 	fPrograms->AddColumn(new BBitmapColumn("", 22, 22, 22, B_ALIGN_CENTER), 0);
-	fPrograms->AddColumn(new BStringColumn(fKind == "app" ? T("App") : T("Program"), 170, 60, 600,
+	/* As the Debian version's: the three columns fit the list's width. */
+	fPrograms->AddColumn(new BStringColumn(fKind == "app" ? T("App") : T("Program"), 110, 60, 600,
 		B_TRUNCATE_END), 1);
-	fPrograms->AddColumn(new BStringColumn(T("Allowed"), 90, 40, 200, B_TRUNCATE_END), 2);
-	fPrograms->AddColumn(new BStringColumn(T("Talked to"), 60, 30, 120, B_TRUNCATE_END,
+	fPrograms->AddColumn(new BStringColumn(T("Allowed"), 68, 40, 200, B_TRUNCATE_END), 2);
+	fPrograms->AddColumn(new BStringColumn(T("Talked to"), 40, 30, 120, B_TRUNCATE_END,
 		B_ALIGN_RIGHT), 3);
 	fPrograms->SetSelectionMessage(new BMessage(MSG_PROGRAM));
 
@@ -150,13 +154,13 @@ LogPage::LogPage(const char *kind)
 
 	fPlaces = makeList("places");
 	const char *heads[] = { T("Place"), T("Where"), T("For"), T("Direction"), T("Times"), T("Last") };
-	const float widths[] = { 170, 115, 125, 50, 100, 95 };
+	const float widths[] = { 160, 96, 136, 50, 60, 100 };
 	for (int c = 0; c < 6; c++) {
 		fPlaces->AddColumn(new BStringColumn(heads[c], widths[c], 30, 800, B_TRUNCATE_END,
 			c == 4 ? B_ALIGN_RIGHT : B_ALIGN_LEFT), c);
 	}
 
-	fPrograms->SetExplicitMinSize(BSize(300, B_SIZE_UNSET));
+	fPrograms->SetExplicitMinSize(BSize(270, B_SIZE_UNSET));
 	fPlaces->SetInvocationMessage(new BMessage(MSG_DETAILS));
 	fPlaces->SetSelectionMessage(new BMessage(MSG_PLACE));
 	fDetails = new BButton(T("Details…"), new BMessage(MSG_DETAILS));
@@ -552,35 +556,97 @@ public:
 	BString accept;
 };
 
+/* Text in bold where it matters (a service others can reach), as the
+ * Debian version shows it. */
+class BoldField : public BStringField {
+public:
+	BoldField(const char *s, bool bold) : BStringField(s), fBold(bold) {}
+	bool Bold() const { return fBold; }
+private:
+	bool fBold;
+};
+
+class BoldColumn : public BStringColumn {
+public:
+	using BStringColumn::BStringColumn;
+	void DrawField(BField *field, BRect rect, BView *parent) override {
+		BoldField *b = dynamic_cast<BoldField *>(field);
+		if (!b || !b->Bold()) {
+			BStringColumn::DrawField(field, rect, parent);
+			return;
+		}
+		BFont was;
+		parent->GetFont(&was);
+		BFont bold(was);
+		bold.SetFace(B_BOLD_FACE);
+		parent->SetFont(&bold);
+		BStringColumn::DrawField(field, rect, parent);
+		parent->SetFont(&was);
+	}
+};
+
+/* A choice in the row itself, drawn as a pop-up menu (the Debian version
+ * puts a combo box there): a click opens its menu. */
+class ChoiceColumn : public BStringColumn {
+public:
+	ChoiceColumn(const char *title, float width, BHandler *target)
+			: BStringColumn(title, width, 60, 600, B_TRUNCATE_END), fTarget(target) {
+		SetWantsEvents(true);
+	}
+	void DrawField(BField *field, BRect rect, BView *parent) override {
+		BStringField *f = (BStringField *)field;
+		if (!*f->String()) {
+			return;
+		}
+		BRect box = rect.InsetByCopy(2, 1);
+		const rgb_color base = ui_color(B_PANEL_BACKGROUND_COLOR);
+		be_control_look->DrawMenuFieldBackground(parent, box, box, base, true);
+		parent->SetHighColor(ui_color(B_MENU_ITEM_TEXT_COLOR));
+		parent->SetLowColor(base);
+		BString shown(f->String());
+		parent->TruncateString(&shown, B_TRUNCATE_END, box.Width() - 6);
+		font_height fh;
+		parent->GetFontHeight(&fh);
+		const float y = box.top + (box.Height() + fh.ascent - fh.descent) / 2;
+		parent->DrawString(shown.String(), BPoint(box.left + 4, y));
+	}
+	void MouseDown(BColumnListView *parent, BRow *row, BField *field, BRect fieldRect,
+			BPoint point, uint32 buttons) override {
+		if (!field || !*((BStringField *)field)->String()) {
+			return;
+		}
+		BMessage m(MSG_ACCEPT_MENU);
+		m.AddString("key", ((KeyRow *)row)->Key());
+		BPoint where;
+		uint32 b;
+		parent->GetMouse(&where, &b, false);
+		parent->ConvertToScreen(&where);
+		m.AddPoint("where", where);
+		BMessenger(fTarget).SendMessage(&m);
+	}
+private:
+	BHandler *fTarget;
+};
+
 ListenPage::ListenPage() : BGroupView(T("Open to others"), B_VERTICAL, B_USE_SMALL_SPACING) {
 	fList = makeList("listen");
+	/* The Debian version's columns and widths; whom it accepts is chosen
+	 * in the row. */
 	fList->AddColumn(new BBitmapColumn("", 22, 22, 22, B_ALIGN_CENTER), 0);
-	const char *heads[] = { T("Service"), T("Who can reach it now"), T("Accept"), T("For"), T("Port") };
-	const float widths[] = { 200, 200, 150, 150, 120 };
-	for (int c = 0; c < 5; c++) {
-		fList->AddColumn(new BStringColumn(heads[c], widths[c], 40, 600, B_TRUNCATE_END), c + 1);
-	}
-	fList->SetSelectionMessage(new BMessage(MSG_LISTENER));
-	fAccept = choices("accept", T("Accept"), MSG_ACCEPT, {
-		{ "any", T("Anyone") },
-		{ "lan", T("The local network only") },
-		{ "ask", T("Ask each time") },
-		{ "none", T("No one") } });
-	fAccept->SetEnabled(false);
+	fList->AddColumn(new BStringColumn(T("Service"), 200, 40, 600, B_TRUNCATE_END), 1);
+	fList->AddColumn(new BoldColumn(T("Who can reach it now"), 190, 40, 600, B_TRUNCATE_END), 2);
+	fList->AddColumn(new ChoiceColumn(T("Accept"), 170, this), 3);
+	fList->AddColumn(new BStringColumn(T("For"), 150, 40, 600, B_TRUNCATE_END), 4);
+	fList->AddColumn(new BStringColumn(T("Port"), 110, 40, 600, B_TRUNCATE_END), 5);
 	BLayoutBuilder::Group<>(this)
 		.SetInsets(B_USE_SMALL_INSETS)
 		.Add(new Paragraph("about", T("Services that wait for connections. Those open to the network can be reached by other computers.")))
-		.Add(fList)
-		.AddGroup(B_HORIZONTAL)
-			.Add(fAccept)
-			.AddGlue()
-		.End();
+		.Add(fList);
 }
 
 void ListenPage::AttachedToWindow() {
 	BGroupView::AttachedToWindow();
 	fList->SetTarget(this);
-	fAccept->Menu()->SetTargetForItems(this);
 }
 
 static const char *acceptWord(const BString &accept) {
@@ -636,11 +702,12 @@ void ListenPage::SetListeners(const Json &all, const Json &rules) {
 	ListenRow *select = NULL;
 	for (Row &r : sorted) {
 		JsonObject *l = r.first;
-		ListenRow *row = blank(new ListenRow(Str(l, "app")), 6, true);
+		ListenRow *row = blank(new ListenRow(Str(l, "app"), 24), 6, true);
 		row->network = r.network;
 		row->SetField(new BBitmapField(ProgramIcon(l, B_MINI_ICON)), 0);
 		text(row, 1, ProgramName(l));
-		text(row, 2, r.network ? T("Other computers on the network") : T("Only this computer"));
+		row->SetField(new BoldField(r.network ? T("Other computers on the network") : T("Only this computer"),
+			r.network), 2);
 		/* Whom it accepts: from the rules; a service with none yet is
 		 * refused once protection is on (it started after). */
 		if (r.network) {
@@ -668,28 +735,55 @@ void ListenPage::SetListeners(const Json &all, const Json &rules) {
 	if (select) {
 		fList->AddToSelection(select);
 	}
-	_Selected();
 }
 
-void ListenPage::_Selected() {
-	ListenRow *row = (ListenRow *)fList->CurrentSelection();
-	fAccept->SetEnabled(row && row->network);
-	if (row && row->network) {
-		choose(fAccept, row->accept.String());
+ListenRow *ListenPage::_Row(const char *key) {
+	for (int32 i = 0; i < fList->CountRows(); i++) {
+		ListenRow *row = (ListenRow *)fList->RowAt(i);
+		if (row->Key() == key) {
+			return row;
+		}
 	}
+	return NULL;
 }
 
 void ListenPage::MessageReceived(BMessage *message) {
 	switch (message->what) {
-	case MSG_LISTENER:
-		_Selected();
+	case MSG_ACCEPT_MENU: {
+		const char *key = message->GetString("key", "");
+		ListenRow *row = _Row(key);
+		if (!row || !row->network) {
+			break;
+		}
+		fList->DeselectAll();
+		fList->AddToSelection(row);
+		BPopUpMenu *menu = new BPopUpMenu("accept", false, false);
+		const char *values[][2] = { { "any", T("Anyone") }, { "lan", T("The local network only") },
+			{ "ask", T("Ask each time") }, { "none", T("No one") } };
+		for (const auto &v : values) {
+			BMessage *m = new BMessage(MSG_ACCEPT);
+			m->AddString("key", key);
+			m->AddString("value", v[0]);
+			BMenuItem *item = new BMenuItem(v[1], m);
+			item->SetMarked(row->accept == v[0]);
+			menu->AddItem(item);
+		}
+		menu->SetTargetForItems(this);
+		menu->Go(message->GetPoint("where", BPoint()), true, true, true);
 		break;
+	}
 	case MSG_ACCEPT: {
-		ListenRow *row = (ListenRow *)fList->CurrentSelection();
-		if (row) {
-			BString args;
-			args << "[" << Quote(row->Key().String()) << "," << Quote(chosen(fAccept)) << "]";
-			changed(Change("SetServiceRule", args));
+		const char *key = message->GetString("key", "");
+		const char *value = message->GetString("value", "");
+		BString args;
+		args << "[" << Quote(key) << "," << Quote(value) << "]";
+		const BString error = Change("SetServiceRule", args);
+		changed(error);
+		ListenRow *row = _Row(key);
+		if (error.IsEmpty() && row) {
+			row->accept = value;
+			text(row, 3, acceptWord(row->accept));
+			fList->UpdateRow(row);
 		}
 		break;
 	}

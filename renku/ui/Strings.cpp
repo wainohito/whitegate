@@ -93,8 +93,32 @@ BString UseOf(JsonObject *o, const char *portKey) {
 	return use;
 }
 
+/* Plain names for RenkuOS's own services, as the Debian version names its
+ * system's (plainService() in ui/words.cpp). */
+static const char *plainService(const char *app) {
+	static const char *const known[][2] = {
+		{ "/boot/system/bin/sshd", "Remote login (SSH)" },
+		{ "/boot/system/servers/net_server", "Network settings" },
+		{ "/boot/system/servers/dns_resolver_server", "Name lookups (DNS)" },
+		{ "/boot/system/servers/print_server", "Printing" },
+		{ "/boot/system/servers/bluetooth_server", "Bluetooth" },
+		{ "/boot/system/servers/mail_daemon", "Mail" },
+		{ "/boot/system/servers/package_daemon", "Software updates" },
+		{ "/boot/system/bin/pkgman", "Software updates" },
+	};
+	for (const auto &k : known) {
+		if (strcmp(app, k[0]) == 0) {
+			return T(k[1]);
+		}
+	}
+	return NULL;
+}
+
 BString ProgramName(JsonObject *o) {
 	const char *app = Str(o, "app");
+	if (const char *plain = plainService(app)) {
+		return plain;
+	}
 	if (strcmp(app, "(dns)") == 0) {
 		return T("Name lookups (DNS)");
 	}

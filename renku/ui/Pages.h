@@ -66,6 +66,8 @@ private:
 };
 
 /* Services waiting for connections, and whom each accepts. */
+class ListenRow;
+
 class ListenPage : public BGroupView {
 public:
 	ListenPage();
@@ -73,9 +75,8 @@ public:
 	void AttachedToWindow() override;
 	void MessageReceived(BMessage *message) override;
 private:
-	void _Selected();
+	ListenRow *_Row(const char *key);
 	BColumnListView *fList;
-	BMenuField *fAccept;
 };
 
 /* Connections WhiteGate refused; one can be allowed from here. */

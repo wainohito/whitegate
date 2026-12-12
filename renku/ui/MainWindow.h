@@ -10,6 +10,7 @@ class BMenuField;
 class BMessageRunner;
 class BStringView;
 class BTabView;
+class IconView;
 class Paragraph;
 class AdblockPage;
 class BlockedPage;
@@ -33,6 +34,7 @@ private:
 	void _ModeChosen(const char *mode);
 	void _StartProtecting();
 	void _ClearLog();
+	IconView *fIcon;
 	Paragraph *fBannerTitle;
 	Paragraph *fBannerText;
 	BMenuField *fMode;

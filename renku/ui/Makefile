@@ -35,8 +35,19 @@ $(OBJ)/wgclient.o: ../common/wgclient.c ../common/wgclient.h ../common/wgipc.h
 	@mkdir -p $(OBJ)
 	$(CROSS_CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ)/WhiteGate.rsrc: WhiteGate.rdef
+VERSION := $(shell sed -n "s/^  version: '\(.*\)',/\1/p" ../../meson.build)
+V = $(subst ., ,$(VERSION))
+
+$(OBJ)/icon.rdef: make-icon.py
 	@mkdir -p $(OBJ)
+	python3 make-icon.py > $@
+
+# The version from meson.build, the icon from make-icon.py.
+$(OBJ)/WhiteGate.rdef: WhiteGate.rdef $(OBJ)/icon.rdef ../../meson.build
+	sed -e 's/@MAJOR@/$(word 1,$(V))/' -e 's/@MIDDLE@/$(word 2,$(V))/' -e 's/@MINOR@/$(word 3,$(V))/' \
+		-e '/@ICON@/{r $(OBJ)/icon.rdef' -e 'd}' $< > $@
+
+$(OBJ)/WhiteGate.rsrc: $(OBJ)/WhiteGate.rdef
 	$(TOOLS)/rc/rc -I $(HDR)/os -I $(HDR)/os/app -I $(HDR)/os/storage -o $@ $<
 
 # Words the windows use that have no Japanese yet.
