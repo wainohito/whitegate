@@ -27,6 +27,8 @@ WhiteGate shows itself in English, or in Japanese on a Japanese desktop.
 
 For the Mac there is **WhiteGate Lite**, a light version: it shows which program connects where and manages who may connect from outside, but does not block outgoing connections. See [macos/README.md](macos/README.md).
 
+There is also a **RenkuOS version** (from 0.3.0, an x86_64 hpkg). See "RenkuOS" below.
+
 ## What it runs on
 
 | Debian | CPU | File to download |
@@ -96,6 +98,33 @@ starts just the part that asks the questions.)
 **Xfce, GNOME, KDE Plasma and others** work with WhiteGate alone: they
 start its programs from `/etc/xdg/autostart`, and its windows follow the
 desktop's look. Kits made for them are planned.
+
+### RenkuOS
+
+On RenkuOS (x86_64), use `whitegate-<version>-1-x86_64.hpkg`. It needs
+RenkuOS's connection policy (the `network/policy` module and the TCP and
+UDP hooks, [RenkuOS/Source #888 and #889](https://github.com/RenkuOS/Source/pull/889)),
+so use **RenkuOS main (nightly) from December 11, 2026 or later**. On older
+versions, pkgman refuses it because `net_policy` is missing.
+
+```sh
+pkgman install ./whitegate-0.3.0-1-x86_64.hpkg    # use the name of the file you downloaded
+```
+
+Restart after installing. The part that watches (whitegated) starts early
+at boot, and the part that shows the questions starts with the desktop.
+Open WhiteGate's window from its Deskbar icon or from WhiteGate in the
+Applications menu.
+
+How it differs from the Linux version:
+
+- There is no traffic record yet (0.3.0's `traffic.sqlite`,
+  `whitegatectl traffic`).
+- On RenkuOS every app runs with the same rights (an administrator's), so a
+  malicious app can also stop WhiteGate. WhiteGate watches apps that behave
+  badly; it is not protection against viruses or malware.
+- Commands don't need `sudo` (`whitegatectl status` and so on).
+- The sources are in [renku/](renku/).
 
 ## Getting started
 

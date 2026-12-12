@@ -19,6 +19,7 @@ WhiteGate は、どのアプリが・どこと通信しようとしているか�
 - ZacOS 9 JA（1.18.35+ja7 から）には、はじめから入っています
 - 画面は日本語の環境では日本語、それ以外では英語で表示します
 - **Mac 用の軽量版 WhiteGate Lite** もあります（通信の見える化と、外からの受け付けの管理。外への通信は止めません）。[macos/README.md](macos/README.md) を見てください
+- **RenkuOS 版**もあります（0.3.0 から、x86_64 の hpkg）。下の「RenkuOS」を見てください
 
 ## 使える環境
 
@@ -79,6 +80,30 @@ NeXT 風の見た目になります。Window Maker は `/etc/xdg/autostart` の�
 
 **Xfce、GNOME、KDE Plasma など**では、本体だけで動きます。`/etc/xdg/autostart` から起動し、
 画面もデスクトップの見た目に合わせます。それぞれに合わせたキットも、今後用意します。
+
+### RenkuOS
+
+RenkuOS（x86_64）では `whitegate-<版>-1-x86_64.hpkg` を使います。RenkuOS の接続ポリシーの仕組み
+（`network/policy` モジュールと TCP・UDP のフック、[RenkuOS/Source #888・#889](https://github.com/RenkuOS/Source/pull/889)）
+が要るので、**2026 年 12 月 11 日以降の main（nightly）の RenkuOS** で使ってください。それより前の版では、
+pkgman が `net_policy` が足りないと言ってインストールしません。
+
+```sh
+pkgman install ./whitegate-0.3.0-1-x86_64.hpkg    # ファイル名はダウンロードしたものに合わせる
+```
+
+インストールしたら、再起動してください。見張りの役目（whitegated）は起動の早いうちに動き始め、
+確認の画面を出す役目は、デスクトップが出たときに動き始めます。WhiteGate のウインドウは、Deskbar の
+アイコンか、アプリケーションのメニューの WhiteGate から開きます。
+
+Linux 版との違い：
+
+- 通信量の記録（0.3.0 の `traffic.sqlite`、`whitegatectl traffic`）は、まだありません。
+- RenkuOS では、すべてのアプリが同じ権限（管理者と同じ）で動きます。そのため、悪意のあるアプリは
+  WhiteGate を止めることもできます。WhiteGate は「行儀の悪いアプリを見張る」道具で、
+  ウイルスやマルウェアを防ぐものではありません。
+- コマンドに `sudo` は要りません（`whitegatectl status` など）。
+- ソースは [renku/](renku/) にあります。
 
 ## はじめて使うとき
 
