@@ -10,6 +10,9 @@
 #include <pwd.h>
 #include <string.h>
 #include <sys/socket.h>
+#ifndef __linux__
+#include "bsd.h"
+#endif
 
 static const char XML[] =
 	"<node>"
@@ -206,9 +209,13 @@ static bool listed_in(const char *file, const char *exe) {
 }
 
 static bool trusted_program(guint32 pid) {
+#ifdef __linux__
 	char link[64];
 	g_snprintf(link, sizeof(link), "/proc/%u/exe", pid);
 	char *exe = g_file_read_link(link, NULL);
+#else
+	char *exe = wg_bsd_exe_of_pid((int)pid);
+#endif
 	if (!exe) {
 		return false;
 	}
@@ -216,7 +223,13 @@ static bool trusted_program(guint32 pid) {
 	if (g_str_has_suffix(exe, " (deleted)")) {
 		exe[strlen(exe) - strlen(" (deleted)")] = 0;
 	}
+#ifdef __linux__
 	static const char *const builtin[] = { "/usr/bin/whitegate", "/usr/bin/zacos9-controlpanel" };
+#else
+	/* Gershwin: the window, and its menu bar item, which runs inside Menu. */
+	static const char *const builtin[] = { "/Local/Applications/WhiteGate.app/WhiteGate",
+		"/System/Library/CoreServices/Applications/Menu.app/Menu" };
+#endif
 	bool ok = false;
 	for (guint i = 0; i < G_N_ELEMENTS(builtin) && !ok; i++) {
 		ok = strcmp(exe, builtin[i]) == 0;
@@ -253,13 +266,17 @@ static bool sender_uid(const char *sender, guint32 *uid) {
 	return true;
 }
 
-/* root, or in the group sudo (an administrator). */
+/* root, or in the group sudo (an administrator; wheel on BSD). */
 static bool administrator(guint32 uid) {
 	if (uid == 0) {
 		return true;
 	}
 	struct passwd *pw = getpwuid(uid);
+#ifdef __linux__
 	struct group *gr = getgrnam("sudo");
+#else
+	struct group *gr = getgrnam("wheel");
+#endif
 	if (!pw || !gr) {
 		return false;
 	}
