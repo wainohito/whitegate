@@ -10,6 +10,10 @@
  * whose answer it is; nil when there is none. */
 NSString *NoteText(NSDictionary *note);
 
+/* A box for that explanation: small type, wrapped, scrolled when it is
+ * longer than the box; text is the view to give it to. */
+NSScrollView *AboutBox(NSRect frame, NSTextView **text);
+
 @interface DetailPanel : NSObject
 + (void)showFor:(NSDictionary *)program records:(NSArray *)records listening:(NSArray *)listening
            note:(NSDictionary *)note daemon:(Daemon *)daemon;

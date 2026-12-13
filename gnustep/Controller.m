@@ -79,7 +79,9 @@ static NSArray *Programs(NSArray *log)
   NSArray *programs;
   NSView *detail;
   NSImageView *icon;
-  NSTextField *title, *exe, *runs, *about, *heading, *none;
+  NSTextField *title, *exe, *runs, *heading, *none;
+  NSScrollView *aboutBox;
+  NSTextView *about;
   NSButton *ask;
 }
 
@@ -115,10 +117,11 @@ static NSArray *Programs(NSArray *log)
   exe = Label(NSMakeRect(70, H - 62, DW - 80, 20), @"");
   runs = Label(NSMakeRect(12, H - 92, DW - 24, 20), @"");
   /* What an AI said of it, when the person kept the answer. */
-  about = Label(NSMakeRect(12, H - 150, DW - 24, 54), @"");
-  [about setSelectable:YES];
-  [[about cell] setWraps:YES];
-  heading = Label(NSMakeRect(12, H - 172, DW - 24, 20), T(@"Where it connected", @"通信先"));
+  NSTextView *aboutText;
+  aboutBox = AboutBox(NSMakeRect(12, H - 194, DW - 24, 98), &aboutText);
+  about = aboutText;
+  [detail addSubview:aboutBox];
+  heading = Label(NSMakeRect(12, H - 218, DW - 24, 20), T(@"Where it connected", @"通信先"));
   [heading setFont:[NSFont boldSystemFontOfSize:0]];
   ask = [[NSButton alloc] initWithFrame:NSMakeRect(DW - 150, H - 44, 140, 26)];
   [ask setBezelStyle:NSRoundedBezelStyle];
@@ -127,12 +130,12 @@ static NSArray *Programs(NSArray *log)
   [ask setAction:@selector(askAI:)];
   [ask setAutoresizingMask:NSViewMinXMargin | NSViewMinYMargin];
   [detail addSubview:ask];
-  for (NSTextField *t in @[ title, exe, runs, about, heading ]) {
+  for (NSTextField *t in @[ title, exe, runs, heading ]) {
     [t setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
     [detail addSubview:t];
   }
   [exe setSelectable:YES];
-  _places = [[ListPane alloc] initWithFrame:NSMakeRect(12, 10, DW - 24, H - 188)
+  _places = [[ListPane alloc] initWithFrame:NSMakeRect(12, 10, DW - 24, H - 234)
                                     columns:@[ @[ @"icon", @"", @22 ], @[ @"place", T(@"Place", @"場所"), @100 ],
                                                @[ @"other", T(@"Other end", @"相手"), @180 ],
                                                @[ @"port", T(@"Port", @"ポート"), @160 ],
@@ -178,7 +181,7 @@ static NSArray *Programs(NSArray *log)
   for (NSDictionary *q in programs)
     if ([q[@"key"] isEqual:key])
       p = q;
-  for (NSView *v in @[ icon, title, exe, runs, about, heading, ask, [_places view] ])
+  for (NSView *v in @[ icon, title, exe, runs, aboutBox, heading, ask, [_places view] ])
     [v setHidden:p == nil];
   [none setHidden:p != nil];
   if (!p) {
@@ -192,7 +195,7 @@ static NSArray *Programs(NSArray *log)
   [exe setStringValue:Str(p[@"exe"]) ?: Str(p[@"app"]) ?: @""];
   [runs setStringValue:[NSString stringWithFormat:@"%@: %@", T(@"Runs as", @"動かしているユーザー"),
                                                   [Words runsAs:p[@"uid"]]]];
-  [about setStringValue:NoteText(_notes[Str(p[@"app"]) ?: @""])
+  [about setString:NoteText(_notes[Str(p[@"app"]) ?: @""])
                           ?: T(@"No explanation yet: Ask an AI... finds out what it is, and WhiteGate remembers the answer.",
                                @"説明はまだありません。「AI に聞く…」で調べると、その答えを WhiteGate が覚えます。")];
   NSMutableArray *rows = [NSMutableArray array];
