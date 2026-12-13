@@ -280,6 +280,19 @@ static bool administrator(guint32 uid) {
 	if (!pw || !gr) {
 		return false;
 	}
+#ifndef __linux__
+	/* The groups the system gives the person (NextBSD names them in its
+	 * directory, not all in /etc/group's member lists). */
+	gid_t groups[256];
+	int n = G_N_ELEMENTS(groups);
+	if (getgrouplist(pw->pw_name, pw->pw_gid, groups, &n) != -1) {
+		for (int i = 0; i < n; i++) {
+			if (groups[i] == gr->gr_gid) {
+				return true;
+			}
+		}
+	}
+#endif
 	if (pw->pw_gid == gr->gr_gid) {
 		return true;
 	}

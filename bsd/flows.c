@@ -36,6 +36,8 @@
 #define IDLE_SECS 120
 #define HEAD_SNAP 160
 #define DNS_SNAP 4096
+#define NAME_TRIES 8
+#define NAME_RETRY_MS 150
 
 typedef struct {
 	char *ifname;
@@ -53,6 +55,7 @@ typedef struct {
 	gint64 rx, tx;    /* not yet counted */
 	bool counted;     /* its start counted */
 	bool ended;       /* FIN or RST seen */
+	int tries;        /* times its program was looked for in vain */
 	gint64 last;      /* monotonic time of its last packet */
 } Flow;
 
@@ -149,10 +152,18 @@ static bool serving(uint8_t proto, uint16_t port) {
 	return hit;
 }
 
-static void name_flow(Flow *f) {
+/* The program of a connection: the process holding its socket. False
+ * while there is none yet: a connection from outside has no socket of its
+ * own until the handshake is done, and none held by a process until the
+ * service accepts it. last: settle for unknown. */
+static bool name_flow(Flow *f, bool last) {
 	uint32_t inode = 0;
 	uid_t uid = 0;
-	WgProc *p = wg_sock_lookup(&f->t, &inode, &uid) ? wg_proc_for_socket(inode, uid) : NULL;
+	const bool found = wg_sock_lookup(&f->t, &inode, &uid);
+	WgProc *p = found ? wg_proc_for_socket(inode, uid) : NULL;
+	if (!p && !last) {
+		return false;
+	}
 	if (!p) {
 		p = inode ? wg_proc_unknown(uid, true) : wg_proc_unknown(0, false);
 	}
@@ -162,32 +173,42 @@ static void name_flow(Flow *f) {
 	}
 	if (g_getenv("WG_DEBUG")) {
 		char *ip = wg_addr_str(f->t.family, f->t.remote);
-		g_message("%s %s %s:%u app=%s host=%s", wg_proto_name(f->t.proto), f->out ? "out" : "in", ip,
-			f->t.rport, p->app_id, f->host ? f->host : "-");
+		g_message("%s %s %s:%u app=%s host=%s%s", wg_proto_name(f->t.proto), f->out ? "out" : "in", ip,
+			f->t.rport, p->app_id, f->host ? f->host : "-", f->tries ? " (looked again)" : "");
 		g_free(ip);
 	}
 	/* This computer talking to itself is not in the log, as on Linux. */
 	if (!wg_addr_is_loopback(f->t.family, f->t.remote)) {
 		wg_store_add(p, f->out ? "out" : "in", &f->t, f->host, false);
 	}
+	return true;
 }
 
 static gboolean on_name(gpointer data) {
 	name_source = 0;
 	wg_bsd_files_refresh();
+	GPtrArray *again = g_ptr_array_new_with_free_func(g_free);
 	for (guint i = 0; i < pending->len; i++) {
 		Flow *f = g_hash_table_lookup(flows, pending->pdata[i]);
-		if (f && !f->proc) {
-			name_flow(f);
+		if (!f || f->proc) {
+			continue;
+		}
+		if (!name_flow(f, f->tries >= NAME_TRIES)) {
+			f->tries++;
+			g_ptr_array_add(again, g_strdup(pending->pdata[i]));
 		}
 	}
-	g_ptr_array_set_size(pending, 0);
+	g_ptr_array_unref(pending);
+	pending = again;
+	if (pending->len) {
+		name_source = g_timeout_add(NAME_RETRY_MS, on_name, NULL);
+	}
 	return G_SOURCE_REMOVE;
 }
 
 static void count(Flow *f) {
 	if (!f->proc) {
-		name_flow(f);
+		name_flow(f, true);
 	}
 	if (f->rx == 0 && f->tx == 0 && f->counted) {
 		return;
@@ -249,9 +270,13 @@ static void packet(const uint8_t *ip, int caplen, int wirelen) {
 		/* UDP: whoever sent first began it. A service's port says nothing:
 		 * ntpd asks the time from port 123, where it also answers. */
 		g_hash_table_insert(flows, key, f);
-		g_ptr_array_add(pending, g_strdup(key));
-		if (!name_source) {
-			name_source = g_idle_add(on_name, NULL);
+		/* At once if its socket is there: a DNS question's is gone as
+		 * soon as the answer came. Else again in a moment. */
+		if (!name_flow(f, false)) {
+			g_ptr_array_add(pending, g_strdup(key));
+			if (!name_source) {
+				name_source = g_timeout_add(NAME_RETRY_MS, on_name, NULL);
+			}
 		}
 		key = NULL;
 	}
