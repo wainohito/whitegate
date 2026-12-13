@@ -10,7 +10,16 @@
 /* Told (with the pane) when the chosen row changes. */
 @property (weak) id target;
 @property SEL action;
-/* columns: @[ identifier, title, width ] each; "icon" is an image. */
+/* Told when a choice is made in a pop-up column: choiceColumn says which
+ * column, choice the item's index, choiceRow the row it was made in. */
+@property SEL choiceAction;
+@property (readonly) NSString *choiceColumn;
+@property (readonly) NSInteger choice;
+@property (readonly) NSDictionary *choiceRow;
+/* columns: @[ identifier, title, width ] each; "icon" is an image. A
+ * fourth element, an array of titles, makes a pop-up column: in a row whose
+ * "<identifier>Index" is a number, the pop-up shows that item and can be
+ * changed; in other rows, the row's text shows as usual. */
 - (instancetype)initWithFrame:(NSRect)frame columns:(NSArray *)columns autosave:(NSString *)name;
 - (NSDictionary *)chosen;
 /* The chosen row as text, columns apart by tabs. */

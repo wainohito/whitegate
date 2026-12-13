@@ -193,8 +193,8 @@ static NSArray *Programs(NSArray *log)
 @interface Controller ()
 - (NSString *)acceptOf:(NSDictionary *)l;
 - (BOOL)alwaysOpen:(NSDictionary *)l;
+- (NSInteger)acceptIndexOf:(NSDictionary *)l;
 - (void)showInbound;
-- (void)listenerChosen:(id)sender;
 @end
 
 @implementation Controller {
@@ -206,9 +206,8 @@ static NSArray *Programs(NSArray *log)
   /* Who may connect from outside (pf): GetInbound's answer, the line above
    * the list with its button, and the choice for the chosen program. */
   NSDictionary *inbound;
-  NSTextField *inboundText, *acceptLabel, *said;
+  NSTextField *inboundText, *said;
   NSButton *inboundButton;
-  NSPopUpButton *acceptPopup;
   Daemon *daemon;
   NSTimer *timer;
 }
@@ -291,29 +290,19 @@ static NSArray *Programs(NSArray *log)
   [inboundButton setEnabled:NO];
   [inboundButton setAutoresizingMask:NSViewMinXMargin | NSViewMinYMargin];
   [lv addSubview:inboundButton];
-  listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 76, lw, lh - 112)
+  listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 68, lw, lh - 104)
                                       columns:@[ @[ @"icon", @"", @22 ], @[ @"name", T(@"Program", @"プログラム"), @190 ],
                                                  @[ @"port", T(@"Port", @"ポート"), @190 ],
                                                  @[ @"local", T(@"Waiting on", @"待っているアドレス"), @140 ],
-                                                 @[ @"reach", T(@"Who can reach it", @"届く範囲"), @200 ],
-                                                 @[ @"accept", T(@"Accepts", @"受け付け"), @150 ] ]
+                                                 @[ @"reach", T(@"Who can reach it", @"届く範囲"), @190 ],
+                                                 @[ @"accept", T(@"Accepts", @"受け付け"), @170,
+                                                    @[ T(@"anyone", @"誰でも"), T(@"the LAN only", @"LAN 内だけ"),
+                                                       T(@"no one", @"受け付けない"), T(@"Anyone, for an hour", @"1 時間だけ誰でも") ] ] ]
                                      autosave:@"WGListening"];
   [listening setTarget:self];
-  [listening setAction:@selector(listenerChosen:)];
+  [listening setChoiceAction:@selector(chooseAccept:)];
   [lv addSubview:[listening view]];
-  acceptLabel = Label(NSMakeRect(0, 48, 230, 20), T(@"The chosen program accepts:", @"選んだプログラムの受け付け："));
-  [acceptLabel setAutoresizingMask:NSViewMaxYMargin];
-  [lv addSubview:acceptLabel];
-  acceptPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(235, 44, 220, 26) pullsDown:NO];
-  for (NSString *t in @[ T(@"anyone", @"誰でも"), T(@"the LAN only", @"LAN 内だけ"), T(@"no one", @"受け付けない"),
-                         T(@"Anyone, for an hour", @"1 時間だけ誰でも") ])
-    [acceptPopup addItemWithTitle:t];
-  [acceptPopup setTarget:self];
-  [acceptPopup setAction:@selector(chooseAccept:)];
-  [acceptPopup setEnabled:NO];
-  [acceptPopup setAutoresizingMask:NSViewMaxYMargin];
-  [lv addSubview:acceptPopup];
-  said = Label(NSMakeRect(465, 48, lw - 465, 20), @"");
+  said = Label(NSMakeRect(0, 44, lw, 20), @"");
   [said setTextColor:[NSColor redColor]];
   [said setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
   [lv addSubview:said];
@@ -395,10 +384,8 @@ static NSArray *Programs(NSArray *log)
     [self showInbound];
   }
   id ls = a[@"GetListeners"];
-  if ([ls isKindOfClass:[NSArray class]]) {
+  if ([ls isKindOfClass:[NSArray class]])
     [listening setRows:[self listenerRows:ls]];
-    [self listenerChosen:nil];
-  }
   id conns = a[@"GetConnections"];
   if ([conns isKindOfClass:[NSArray class]])
     [now setRows:[self connectionRows:conns listeners:[ls isKindOfClass:[NSArray class]] ? ls : @[]]];
@@ -444,11 +431,13 @@ static NSArray *Programs(NSArray *log)
     [seen addObject:key];
     NSString *local = Str(l[@"local"]) ?: @"";
     NSString *accept = [self acceptOf:l];
+    BOOL choosable = accept && ![l[@"reach"] isEqual:@"local"] && ![self alwaysOpen:l];
     [rows addObject:@{ @"key" : key, @"icon" : [Words programIcon:l] ?: [NSNull null], @"name" : [Words name:l],
                        @"port" : [Words port:Num(l[@"lport"]) proto:Str(l[@"proto"])], @"local" : local,
                        @"reach" : [Words reach:local], @"lport" : @(Num(l[@"lport"])),
                        @"accept" : accept ?: @"", @"app" : Str(l[@"app"]) ?: @"",
-                       @"choosable" : @(accept && ![l[@"reach"] isEqual:@"local"] && ![self alwaysOpen:l]) }];
+                       /* The pop-up's item, where it can be chosen. */
+                       @"acceptIndex" : choosable ? @([self acceptIndexOf:l]) : [NSNull null] }];
   }
   return [rows sortedArrayUsingComparator:^NSComparisonResult(id x, id y) {
     long long p = [x[@"lport"] longLongValue], q = [y[@"lport"] longLongValue];
@@ -511,19 +500,14 @@ static NSArray *Programs(NSArray *log)
   [inboundButton setEnabled:YES];
 }
 
-- (void)listenerChosen:(id)sender
+/* The pop-up item of a listener's choice: anyone, the LAN only, no one,
+ * anyone for a while. */
+- (NSInteger)acceptIndexOf:(NSDictionary *)l
 {
-  NSDictionary *row = [listening chosen];
-  BOOL can = [self inboundOn] && [row[@"choosable"] boolValue];
-  [acceptPopup setEnabled:can];
-  [acceptLabel setTextColor:can ? [NSColor controlTextColor] : [NSColor disabledControlTextColor]];
-  if (!can)
-    return;
   id services = inbound[@"services"];
-  NSDictionary *rule = [services isKindOfClass:[NSDictionary class]] ? services[row[@"app"]] : nil;
+  NSDictionary *rule = [services isKindOfClass:[NSDictionary class]] ? services[Str(l[@"app"]) ?: @""] : nil;
   NSString *a = [rule isKindOfClass:[NSDictionary class]] ? Str(rule[@"accept"]) : nil;
-  NSInteger i = [a isEqual:@"any"] ? (Num(rule[@"until"]) > 0 ? 3 : 0) : [a isEqual:@"lan"] ? 1 : 2;
-  [acceptPopup selectItemAtIndex:i];
+  return [a isEqual:@"any"] ? (Num(rule[@"until"]) > 0 ? 3 : 0) : [a isEqual:@"lan"] ? 1 : 2;
 }
 
 /* After a change: what went wrong, or nothing; then the list again. */
@@ -557,10 +541,10 @@ static NSArray *Programs(NSArray *log)
 
 - (void)chooseAccept:(id)sender
 {
-  NSDictionary *row = [listening chosen];
-  if (![row[@"choosable"] boolValue])
+  NSDictionary *row = [listening choiceRow];
+  if (![row[@"app"] length])
     return;
-  NSInteger i = [acceptPopup indexOfSelectedItem];
+  NSInteger i = [listening choice];
   NSString *accept = i == 1 ? @"lan" : i == 2 ? @"none" : @"any";
   [daemon setInboundRule:row[@"app"] accept:accept minutes:i == 3 ? 60 : 0 done:[self afterChange]];
 }

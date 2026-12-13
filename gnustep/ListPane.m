@@ -3,6 +3,7 @@
 @implementation ListPane {
   NSArray *columns;
   BOOL filling;
+  NSMutableDictionary *popups, *texts; /* column identifier -> its two cells */
 }
 
 - (instancetype)initWithFrame:(NSRect)frame columns:(NSArray *)cols autosave:(NSString *)name
@@ -17,6 +18,8 @@
   [_view setBorderType:NSBezelBorder];
   [_view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
   _table = [[NSTableView alloc] initWithFrame:[[_view contentView] bounds]];
+  popups = [NSMutableDictionary dictionary];
+  texts = [NSMutableDictionary dictionary];
   for (NSArray *c in cols) {
     NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:c[0]];
     [[col headerCell] setStringValue:c[1]];
@@ -30,6 +33,16 @@
     } else {
       [col setMinWidth:40];
       [[col dataCell] setLineBreakMode:NSLineBreakByTruncatingTail];
+    }
+    if ([c count] > 3) {
+      NSPopUpButtonCell *pop = [[NSPopUpButtonCell alloc] initTextCell:@"" pullsDown:NO];
+      [pop addItemsWithTitles:c[3]];
+      [pop setBordered:NO];
+      [pop setControlSize:NSSmallControlSize];
+      [pop setFont:[[col dataCell] font]];
+      popups[c[0]] = pop;
+      texts[c[0]] = [col dataCell];
+      [col setEditable:YES];
     }
     [_table addTableColumn:col];
   }
@@ -99,17 +112,51 @@
   return [_rows count];
 }
 
+/* The row's choice in a pop-up column, or nil where it shows text. */
+- (NSNumber *)indexIn:(NSTableColumn *)col row:(NSInteger)r
+{
+  if (!popups[[col identifier]] || r < 0 || r >= (NSInteger)[_rows count])
+    return nil;
+  id i = _rows[r][[[col identifier] stringByAppendingString:@"Index"]];
+  return [i isKindOfClass:[NSNumber class]] ? i : nil;
+}
+
 - (id)tableView:(NSTableView *)v objectValueForTableColumn:(NSTableColumn *)col row:(NSInteger)r
 {
   if (r < 0 || r >= (NSInteger)[_rows count])
     return nil;
+  NSNumber *i = [self indexIn:col row:r];
+  if (i)
+    return i;
   id o = _rows[r][[col identifier]];
   return o == [NSNull null] ? nil : o;
 }
 
+- (NSCell *)tableView:(NSTableView *)v dataCellForTableColumn:(NSTableColumn *)col row:(NSInteger)r
+{
+  if (!col)
+    return nil;
+  NSString *ident = [col identifier];
+  if (!popups[ident])
+    return [col dataCell];
+  return [self indexIn:col row:r] ? popups[ident] : texts[ident];
+}
+
 - (BOOL)tableView:(NSTableView *)v shouldEditTableColumn:(NSTableColumn *)col row:(NSInteger)r
 {
-  return NO;
+  return [self indexIn:col row:r] != nil;
+}
+
+- (void)tableView:(NSTableView *)v setObjectValue:(id)value forTableColumn:(NSTableColumn *)col row:(NSInteger)r
+{
+  if (![self indexIn:col row:r])
+    return;
+  _choiceColumn = [col identifier];
+  _choice = [value integerValue];
+  _choiceRow = _rows[r];
+  id t = _target;
+  if (t && _choiceAction)
+    [NSApp sendAction:_choiceAction to:t from:self];
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)n
