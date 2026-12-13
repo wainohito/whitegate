@@ -34,6 +34,20 @@ int main(int argc, const char *argv[])
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:3]];
     int failures = 0;
     NSMenu *m = [extra menu];
+    /* Menu asks again and puts each answer in its bar: a menu given twice
+     * can't be (an exception that stopped Menu's bar from sliding in). */
+    if ([extra menu] == m) {
+      printf("FAIL: the same menu was given twice\n");
+      failures++;
+    }
+    NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Extras"];
+    @try {
+      [[bar addItemWithTitle:@"a" action:NULL keyEquivalent:@""] setSubmenu:[extra menu]];
+      [[bar addItemWithTitle:@"b" action:NULL keyEquivalent:@""] setSubmenu:[extra menu]];
+    } @catch (NSException *e) {
+      printf("FAIL: %s\n", [[e reason] UTF8String]);
+      failures++;
+    }
     for (NSMenuItem *i in [m itemArray])
       printf("item: %s%s\n", [[i title] UTF8String], [i isEnabled] ? "" : " (dimmed)");
     BOOL stopped = argc > 2;

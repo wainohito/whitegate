@@ -39,8 +39,7 @@ static NSString *T(NSString *en, NSString *ja)
   id<WGMenuExtraContext> context;
   Daemon *daemon;
   NSTimer *timer;
-  NSMenu *menu;
-  NSMenuItem *state, *now;
+  NSString *state, *now;
   BOOL running;
 }
 
@@ -84,25 +83,23 @@ static NSString *T(NSString *en, NSString *ja)
 {
   BOOL was = running;
   running = problem == nil;
-  [self menu];
   if (!running) {
-    [state setTitle:[problem isEqual:@"missing"]
-                      ? T(@"WhiteGate: its service is not installed", @"WhiteGate：サービスがインストールされていません")
-                      : T(@"WhiteGate: its service is not running", @"WhiteGate：サービスが動いていません")];
-    [now setTitle:T(@"Nothing is being recorded", @"記録は止まっています")];
+    state = [problem isEqual:@"missing"]
+              ? T(@"WhiteGate: its service is not installed", @"WhiteGate：サービスがインストールされていません")
+              : T(@"WhiteGate: its service is not running", @"WhiteGate：サービスが動いていません");
+    now = T(@"Nothing is being recorded", @"記録は止まっています");
   } else {
     NSDictionary *st = a[@"GetStatus"];
     BOOL off = [st isKindOfClass:[NSDictionary class]] && [st[@"mode"] isEqual:@"off"];
-    [state setTitle:off ? T(@"WhiteGate: off", @"WhiteGate：オフ")
-                        : T(@"WhiteGate: recording", @"WhiteGate：記録中")];
+    state = off ? T(@"WhiteGate: off", @"WhiteGate：オフ") : T(@"WhiteGate: recording", @"WhiteGate：記録中");
     NSMutableSet *apps = [NSMutableSet set];
     id conns = a[@"GetConnections"];
     if ([conns isKindOfClass:[NSArray class]])
       for (NSDictionary *c in conns)
         if ([c isKindOfClass:[NSDictionary class]] && c[@"app"])
           [apps addObject:c[@"app"]];
-    [now setTitle:[NSString stringWithFormat:T(@"Programs connected now: %lu", @"いま通信しているプログラム：%lu"),
-                                             (unsigned long)[apps count]]];
+    now = [NSString stringWithFormat:T(@"Programs connected now: %lu", @"いま通信しているプログラム：%lu"),
+                                     (unsigned long)[apps count]];
   }
   if (was != running)
     [context invalidatePresentation];
@@ -143,7 +140,7 @@ static NSString *T(NSString *en, NSString *ja)
   return image;
 }
 
-- (NSMenuItem *)add:(NSString *)title action:(SEL)action
+- (NSMenuItem *)add:(NSString *)title action:(SEL)action to:(NSMenu *)menu
 {
   NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:@""];
   if (action)
@@ -154,18 +151,18 @@ static NSString *T(NSString *en, NSString *ja)
   return item;
 }
 
+/* A new menu each time: Menu puts each one it is given into its bar, and
+ * a menu already in one can't be put in again. */
 - (NSMenu *)menu
 {
-  if (menu)
-    return menu;
-  menu = [[NSMenu alloc] initWithTitle:@"WhiteGate"];
+  NSMenu *menu = [[NSMenu alloc] initWithTitle:@"WhiteGate"];
   [menu setAutoenablesItems:NO];
-  state = [self add:T(@"WhiteGate", @"WhiteGate") action:NULL];
-  now = [self add:T(@"Asking whitegated...", @"whitegated に問い合わせています…") action:NULL];
+  [self add:state ?: @"WhiteGate" action:NULL to:menu];
+  [self add:now ?: T(@"Asking whitegated...", @"whitegated に問い合わせています…") action:NULL to:menu];
   [menu addItem:[NSMenuItem separatorItem]];
-  [self add:T(@"Open WhiteGate...", @"WhiteGate を開く…") action:@selector(openWhiteGate:)];
+  [self add:T(@"Open WhiteGate...", @"WhiteGate を開く…") action:@selector(openWhiteGate:) to:menu];
   if ([self pathOf:@"Olaireky"])
-    [self add:T(@"Open Olaireky...", @"Olaireky を開く…") action:@selector(openOlaireky:)];
+    [self add:T(@"Open Olaireky...", @"Olaireky を開く…") action:@selector(openOlaireky:) to:menu];
   return menu;
 }
 
