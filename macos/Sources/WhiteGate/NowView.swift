@@ -204,30 +204,87 @@ struct ListeningView: View {
 		}
 	}
 
-	func table(_ rows: [Row], selection: Binding<Set<Row.ID>>) -> some View {
-		Table(rows, selection: selection) {
-			TableColumn(T("Program", "プログラム")) { r in
-				HStack(spacing: 6) {
-					Image(nsImage: model.icon(r.o["bundle"] as? String ?? r.o["exe"] as? String))
-						.resizable().frame(width: 16, height: 16)
-					Text(Words.shown(r.o)).lineLimit(1)
-				}
-				.help(Words.about(r.o) ?? "")
-			}
-			.width(min: 160, ideal: 280)
-			TableColumn(T("Port", "ポート")) { r in
-				let port = r.o["lport"] as? Int ?? 0, proto = r.o["proto"] as? String ?? ""
-				Text("\(port)/\(proto)" + (Words.portUse(port, proto).map { " \($0)" } ?? ""))
-			}
-			.width(min: 90, ideal: 200)
-			TableColumn(T("Address", "アドレス")) { r in Text(r.o["local"] as? String ?? "") }
-				.width(min: 90, ideal: 160)
-			TableColumn(T("Who can connect", "接続できる相手")) { r in Text(Words.reach(r.o["reach"] as? String)) }
-				.width(min: 100, ideal: 160)
-			TableColumn(T("Accepts", "受け付け")) { r in AcceptMenu(o: r.o) }
-				.width(min: 110, ideal: 150)
+	/// One row a program, its ports and addresses folded under it: who may
+	/// connect is chosen per program (pf is given its ports, whichever they
+	/// are now), so a row per port repeated the same choice.
+	struct Group: Identifiable {
+		let id: String
+		let parent: Row
+		let children: [Row]
+	}
+
+	func groups(_ rows: [Row]) -> [Group] {
+		var order: [String] = []
+		var byApp: [String: [Row]] = [:]
+		for r in rows {
+			let app = r.o["app"] as? String ?? r.id
+			if byApp[app] == nil { order.append(app) }
+			byApp[app, default: []].append(r)
 		}
-		.modifier(RowActions(rows: rows, shown: $shown, asking: $asking))
+		let wide = ["internal": 0, "local": 0, "vm": 1, "any": 3]
+		return order.map { app in
+			let kids = byApp[app]!
+			var o = kids[0].o
+			var ports: [String] = []
+			for k in kids {
+				let port = k.o["lport"] as? Int ?? 0, proto = k.o["proto"] as? String ?? ""
+				let p = "\(port)/\(proto)" + (Words.portUse(port, proto).map { " \($0)" } ?? "")
+				if !ports.contains(p) { ports.append(p) }
+			}
+			let widest = kids.max { (wide[$0.o["reach"] as? String ?? ""] ?? 2) < (wide[$1.o["reach"] as? String ?? ""] ?? 2) }!
+			o["reach"] = widest.o["reach"]
+			o["ports"] = ports.joined(separator: ", ")
+			let accepts = kids.compactMap { $0.o["accept"] as? String }
+			o["accept"] = accepts.first { $0 != "always" } ?? accepts.first
+			o["until"] = kids.compactMap { $0.o["until"] as? Int }.first
+			o["group"] = kids.count
+			return Group(id: "app|" + app, parent: Row(id: "app|" + app, o: o), children: kids)
+		}
+	}
+
+	func table(_ rows: [Row], selection: Binding<Set<Row.ID>>) -> some View {
+		let gs = groups(rows)
+		return Table(of: Row.self, selection: selection) {
+			TableColumn(T("Program", "プログラム")) { r in
+				if r.o["group"] != nil {
+					HStack(spacing: 6) {
+						Image(nsImage: model.icon(r.o["bundle"] as? String ?? r.o["exe"] as? String))
+							.resizable().frame(width: 16, height: 16)
+						Text(Words.shown(r.o)).lineLimit(1)
+					}
+					.help(Words.about(r.o) ?? "")
+				}
+			}
+			.width(min: 160, ideal: 260)
+			TableColumn(T("Port", "ポート")) { r in
+				if let ports = r.o["ports"] as? String {
+					Text(ports).lineLimit(1)
+				} else {
+					let port = r.o["lport"] as? Int ?? 0, proto = r.o["proto"] as? String ?? ""
+					Text("\(port)/\(proto)" + (Words.portUse(port, proto).map { " \($0)" } ?? "")).foregroundStyle(.secondary)
+				}
+			}
+			.width(min: 90, ideal: 220)
+			TableColumn(T("Address", "アドレス")) { r in
+				Text(r.o["group"] != nil ? "" : r.o["local"] as? String ?? "").foregroundStyle(.secondary)
+			}
+				.width(min: 90, ideal: 160)
+			TableColumn(T("Who can connect", "接続できる相手")) { r in
+				Text(Words.reach(r.o["reach"] as? String)).foregroundStyle(r.o["group"] != nil ? .primary : .secondary)
+			}
+				.width(min: 100, ideal: 160)
+			TableColumn(T("Accepts", "受け付け")) { r in
+				if r.o["group"] != nil { AcceptMenu(o: r.o) }
+			}
+				.width(min: 110, ideal: 150)
+		} rows: {
+			ForEach(gs) { g in
+				DisclosureTableRow(g.parent) {
+					ForEach(g.children) { c in TableRow(c) }
+				}
+			}
+		}
+		.modifier(RowActions(rows: gs.map(\.parent) + rows, shown: $shown, asking: $asking))
 	}
 }
 
