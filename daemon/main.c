@@ -168,6 +168,7 @@ int main(int argc, char **argv) {
 	wg_appinfo_init();
 	wg_store_init(state);
 	wg_rules_init(state);
+	wg_notes_init(state);
 	wg_adblock_init(state);
 	if (!wg_sock_init()) {
 		return 1;

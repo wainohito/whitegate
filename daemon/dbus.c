@@ -40,6 +40,10 @@ static const char XML[] =
 	"  <method name='RegisterAgent'/>"
 	"  <method name='GetTraffic'><arg type='s' direction='in'/><arg type='s' direction='out'/></method>"
 	"  <method name='GetTrafficSeries'><arg type='s' direction='in'/><arg type='s' direction='out'/></method>"
+	/* What the person had an AI explain about a program: GetNotes, and
+	 * SaveNote(app, answer, source), an empty answer forgetting it. */
+	"  <method name='GetNotes'><arg type='s' direction='out'/></method>"
+	"  <method name='SaveNote'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/></method>"
 #ifndef __linux__
 	/* Who may connect from outside (pf.c): GetInbound, SetInbound(on),
 	 * SetInboundRule(app, "any"|"lan"|"none", minutes of "any", 0 for good). */
@@ -467,7 +471,7 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 	char *json = NULL;
 	static const char *const changes[] = { "ClearLog", "SetMode", "StartProtection", "SetAppRule",
 		"SetHostRule", "SetServiceRule", "ForgetRule", "Answer", "SetAdblock", "UpdateAdblock",
-		"SetEnabled", "Pause", "AllowFor", "SetInbound", "SetInboundRule", NULL };
+		"SetEnabled", "Pause", "AllowFor", "SetInbound", "SetInboundRule", "SaveNote", NULL };
 	for (int i = 0; changes[i]; i++) {
 		if (strcmp(method, changes[i]) == 0 && !may_change(sender)) {
 			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.NotAllowed",
@@ -597,6 +601,18 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 		g_dbus_method_invocation_return_value(inv, NULL);
 		return;
 #endif
+	} else if (strcmp(method, "SaveNote") == 0) {
+		const char *app = NULL, *answer = NULL, *source = NULL;
+		char *error = NULL;
+		g_variant_get(params, "(&s&s&s)", &app, &answer, &source);
+		if (!wg_notes_save(app, answer, source, &error)) {
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.Failed", error);
+			g_free(error);
+			return;
+		}
+		wg_dbus_changed("notes");
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
 	} else if (strcmp(method, "ForgetRule") == 0) {
 		const char *app = NULL;
 		g_variant_get(params, "(&s)", &app);
@@ -648,6 +664,8 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 		json = sockets_json(false);
 	} else if (strcmp(method, "GetListeners") == 0) {
 		json = sockets_json(true);
+	} else if (strcmp(method, "GetNotes") == 0) {
+		json = wg_notes_json();
 #ifndef __linux__
 	} else if (strcmp(method, "GetInbound") == 0) {
 		/* The loaded pf rules only for an administrator. */

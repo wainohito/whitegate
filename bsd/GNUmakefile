@@ -17,7 +17,7 @@ CFLAGS += -std=gnu11 -O2 -g -Wall -Wextra -Wno-unused-parameter -Werror \
 	$(shell pkg-config --cflags $(PKGS))
 LIBS = $(shell pkg-config --libs $(PKGS)) -lpcap
 
-SHARED = addr.c dns.c store.c rules.c site.c attrib.c traffic.c dbus.c
+SHARED = addr.c dns.c store.c rules.c site.c attrib.c traffic.c dbus.c notes.c
 OWN = sock.c proc.c appinfo.c flows.c pf.c stubs.c main.c
 OBJS = $(SHARED:%.c=obj/shared-%.o) $(OWN:%.c=obj/%.o)
 

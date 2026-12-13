@@ -127,6 +127,11 @@ bool wg_tcp_syn_only(const WgTuple *t, const uint8_t *l4, int l4len);
 /* The program behind a connection, or a stand-in: never NULL. */
 WgProc *wg_attribute(const WgTuple *t, bool out);
 
+/* notes.c: what the person had an AI explain about a program. */
+void wg_notes_init(const char *state);
+bool wg_notes_save(const char *app, const char *answer, const char *source, char **error);
+char *wg_notes_json(void);
+
 /* rules.c */
 typedef enum { WG_ALLOW, WG_REJECT, WG_ASK } WgVerdict;
 void wg_rules_init(const char *dir);

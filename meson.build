@@ -26,7 +26,7 @@ wg_core = static_library('wgcore',
   'daemon/addr.c', 'daemon/dns.c', 'daemon/sockdiag.c', 'daemon/proc.c',
   'daemon/appinfo.c', 'daemon/store.c', 'daemon/nft.c', 'daemon/dbus.c',
   'daemon/attrib.c', 'daemon/rules.c', 'daemon/queue.c', 'daemon/site.c',
-  'daemon/adblock.c', 'daemon/traffic.c', 'daemon/conntrack.c',
+  'daemon/adblock.c', 'daemon/traffic.c', 'daemon/conntrack.c', 'daemon/notes.c',
   dependencies: [glib, gio, gio_unix, json_glib, mnl, nfqueue, psl, soup, conntrack, sqlite])
 
 executable('whitegated', 'daemon/main.c',

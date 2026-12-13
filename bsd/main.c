@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
 	wg_appinfo_init();
 	wg_store_init(state);
 	wg_rules_init(state);
+	wg_notes_init(state);
 	/* Only recording here: a mode that stops connections, from a rules
 	 * file brought from Linux, is not kept. */
 	if (strcmp(wg_rules_mode(), "log") != 0 && strcmp(wg_rules_mode(), "off") != 0) {
