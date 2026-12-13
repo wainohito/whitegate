@@ -2,7 +2,13 @@
 
 #include <gio/gio.h>
 
-static NSString *const Program = @"/Local/Library/WhiteGate/whitegated";
+/* whitegated: where the package puts it, or where gmake install does. */
+static BOOL Installed(void)
+{
+  NSFileManager *fm = [NSFileManager defaultManager];
+  return [fm fileExistsAtPath:@"/usr/local/libexec/whitegate/whitegated"] ||
+         [fm fileExistsAtPath:@"/Local/Library/WhiteGate/whitegated"];
+}
 
 @implementation Daemon {
   __weak id<DaemonClient> client;
@@ -35,7 +41,7 @@ static id Call(GDBusConnection *bus, NSString *method, NSString **problem, NSStr
     gchar *remote = err ? g_dbus_error_get_remote_error(err) : NULL;
     BOOL gone = !remote || strstr(remote, "ServiceUnknown") || strstr(remote, "NameHasNoOwner") ||
                 strstr(remote, "NoReply");
-    *problem = ![[NSFileManager defaultManager] fileExistsAtPath:Program] ? @"missing" : gone ? @"stopped" : @"error";
+    *problem = !Installed() ? @"missing" : gone ? @"stopped" : @"error";
     *detail = err ? [NSString stringWithUTF8String:err->message] : @"";
     g_free(remote);
     g_clear_error(&err);

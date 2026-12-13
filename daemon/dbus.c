@@ -237,8 +237,12 @@ static bool trusted_program(guint32 pid) {
 #ifdef __linux__
 	static const char *const builtin[] = { "/usr/bin/whitegate", "/usr/bin/zacos9-controlpanel" };
 #else
-	/* Gershwin: the window, and its menu bar item, which runs inside Menu. */
+	/* Gershwin: the window, and its menu bar item, which runs inside Menu.
+	 * The package keeps WhiteGate.app in /usr/local/share/whitegate (linked
+	 * from /Local/Applications); one built and installed by hand is in
+	 * /Local/Applications. */
 	static const char *const builtin[] = { "/Local/Applications/WhiteGate.app/WhiteGate",
+		"/usr/local/share/whitegate/WhiteGate.app/WhiteGate",
 		"/System/Library/CoreServices/Applications/Menu.app/Menu" };
 #endif
 	bool ok = false;

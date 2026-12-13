@@ -6,7 +6,9 @@ VERSION != sed -n "s/^  version: '\(.*\)',/\1/p" ../meson.build
 PREFIX ?= /Local
 LIBEXEC = $(PREFIX)/Library/WhiteGate
 DEFAULTS = $(LIBEXEC)/defaults.d
-STATE = $(LIBEXEC)/State
+# The records: in /Local, which every boot environment shares (the
+# package's whitegated, in /usr/local, keeps them there too).
+STATE = /Local/Library/WhiteGate/State
 DAEMONS = $(PREFIX)/Library/LaunchDaemons
 DBUSCONF = /usr/local/etc/dbus-1/system.d
 

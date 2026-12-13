@@ -19,6 +19,7 @@ WhiteGate は、どのアプリが・どこと通信しようとしているか�
 - ZacOS 9 JA（1.18.35+ja7 から）には、はじめから入っています
 - 画面は日本語の環境では日本語、それ以外では英語で表示します
 - **Mac 用の軽量版 WhiteGate Lite** もあります（通信の見える化と、外からの受け付けの管理。外への通信は止めません）。[macos/README.md](macos/README.md) を見てください
+- **Gershwin（NextBSD）用の WhiteGate Lite** もあります（Mac 版と同じく、外への通信は止めません）。[bsd/README.md](bsd/README.md) を見てください
 
 ## 使える環境
 
