@@ -118,10 +118,10 @@ static NSArray *Programs(NSArray *log)
   runs = Label(NSMakeRect(12, H - 92, DW - 24, 20), @"");
   /* What an AI said of it, when the person kept the answer. */
   NSTextView *aboutText;
-  aboutBox = AboutBox(NSMakeRect(12, H - 194, DW - 24, 98), &aboutText);
+  aboutBox = AboutBox(NSMakeRect(12, H - 176, DW - 24, 80), &aboutText);
   about = aboutText;
   [detail addSubview:aboutBox];
-  heading = Label(NSMakeRect(12, H - 218, DW - 24, 20), T(@"Where it connected", @"通信先"));
+  heading = Label(NSMakeRect(12, H - 198, DW - 24, 20), T(@"Where it connected", @"通信先"));
   [heading setFont:[NSFont boldSystemFontOfSize:0]];
   ask = [[NSButton alloc] initWithFrame:NSMakeRect(DW - 150, H - 44, 140, 26)];
   [ask setBezelStyle:NSRoundedBezelStyle];
@@ -135,7 +135,7 @@ static NSArray *Programs(NSArray *log)
     [detail addSubview:t];
   }
   [exe setSelectable:YES];
-  _places = [[ListPane alloc] initWithFrame:NSMakeRect(12, 10, DW - 24, H - 234)
+  _places = [[ListPane alloc] initWithFrame:NSMakeRect(12, 10, DW - 24, H - 214)
                                     columns:@[ @[ @"icon", @"", @22 ], @[ @"place", T(@"Place", @"場所"), @100 ],
                                                @[ @"other", T(@"Other end", @"相手"), @180 ],
                                                @[ @"port", T(@"Port", @"ポート"), @160 ],

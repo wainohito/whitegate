@@ -76,6 +76,8 @@ static NSMutableDictionary *panels; /* app -> its DetailPanel */
   NSDictionary *program;
   NSArray *records, *listening;
   Daemon *daemon;
+  /* The lists' data sources: a table does not keep its own. */
+  ListPane *places, *waits;
 }
 
 + (void)showFor:(NSDictionary *)p records:(NSArray *)r listening:(NSArray *)l note:(NSDictionary *)note
@@ -102,7 +104,7 @@ static NSMutableDictionary *panels; /* app -> its DetailPanel */
   listening = l ?: @[];
   daemon = d;
   app = Str(p[@"app"]) ?: [Words name:p];
-  const CGFloat W = 760, H = 600;
+  const CGFloat W = 760, H = 580;
   panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(160, 140, W, H)
                                      styleMask:NSTitledWindowMask | NSClosableWindowMask | NSResizableWindowMask
                                        backing:NSBackingStoreBuffered
@@ -131,7 +133,7 @@ static NSMutableDictionary *panels; /* app -> its DetailPanel */
                       ?: T(@"No explanation yet. Ask an AI... finds out what it is, and WhiteGate remembers the answer.",
                            @"説明はまだありません。「AI に聞く…」で調べると、その答えを WhiteGate が覚えます。");
   NSTextView *aboutText;
-  [cv addSubview:AboutBox(NSMakeRect(16, H - 200, W - 32, 104), &aboutText)];
+  [cv addSubview:AboutBox(NSMakeRect(16, H - 170, W - 32, 70), &aboutText)];
   [aboutText setString:about];
   for (NSTextField *t in @[ title, exe, runs ]) {
     [t setAutoresizingMask:top];
@@ -145,10 +147,10 @@ static NSMutableDictionary *panels; /* app -> its DetailPanel */
   [ask setAutoresizingMask:NSViewMinXMargin | NSViewMinYMargin];
   [cv addSubview:ask];
 
-  NSSplitView *split = [[NSSplitView alloc] initWithFrame:NSMakeRect(16, 52, W - 32, H - 260)];
+  NSSplitView *split = [[NSSplitView alloc] initWithFrame:NSMakeRect(16, 52, W - 32, H - 230)];
   [split setVertical:NO];
   [split setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
-  ListPane *places = [[ListPane alloc] initWithFrame:NSMakeRect(0, 0, W - 32, (H - 260) * 0.62)
+  places = [[ListPane alloc] initWithFrame:NSMakeRect(0, 0, W - 32, (H - 230) * 0.62)
                                              columns:@[ @[ @"icon", @"", @22 ], @[ @"place", T(@"Place", @"場所"), @100 ],
                                                         @[ @"other", T(@"Other end", @"相手"), @220 ],
                                                         @[ @"port", T(@"Port", @"ポート"), @170 ],
@@ -168,7 +170,7 @@ static NSMutableDictionary *panels; /* app -> its DetailPanel */
   }
   [places setRows:rows];
   [split addSubview:[places view]];
-  ListPane *waits = [[ListPane alloc] initWithFrame:NSMakeRect(0, 0, W - 32, (H - 260) * 0.38)
+  waits = [[ListPane alloc] initWithFrame:NSMakeRect(0, 0, W - 32, (H - 230) * 0.38)
                                             columns:@[ @[ @"port", T(@"Waiting on port", @"待ち受けているポート"), @220 ],
                                                        @[ @"local", T(@"Address", @"アドレス"), @220 ],
                                                        @[ @"reach", T(@"Who can reach it", @"届く範囲"), @260 ] ]
