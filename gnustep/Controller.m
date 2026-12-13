@@ -256,7 +256,6 @@ static NSArray *Programs(NSArray *log)
                                            defer:NO];
   [window setTitle:@"WhiteGate"];
   [window setMinSize:NSMakeSize(760, 420)];
-  [window setFrameAutosaveName:@"WhiteGate"];
   NSView *cv = [window contentView];
 
   tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(8, 28, W - 16, H - 34)];
@@ -336,6 +335,11 @@ static NSArray *Programs(NSArray *log)
   [status setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
   [status setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
   [cv addSubview:status];
+  /* Last: the saved size is then applied to the views already in the
+   * window, which follow it. Set before them, a window saved smaller than
+   * W x H kept views of W x H, cut off at the top (the tabs, the first
+   * rows). */
+  [window setFrameAutosaveName:@"WhiteGate"];
 }
 
 - (void)tabView:(NSTabView *)v didSelectTabViewItem:(NSTabViewItem *)item
