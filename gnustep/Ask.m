@@ -121,21 +121,69 @@ static NSString *PlaceName(NSString *place)
   return [l componentsJoinedByString:@"\n"];
 }
 
-/* Starts browser (an .app, or a program such as /usr/local/bin/firefox)
- * with url. */
-+ (BOOL)launch:(NSString *)browser url:(NSURL *)url
+/* The command a Gershwin placeholder app stands for: one whose program is
+ * OnDemand, with Resources/Install.plist naming the package and the
+ * command it runs once installed (postinstall_command, per system in
+ * os_overrides). OnDemand does not pass what it is given on: it takes it
+ * for a file to install. @[ program, arguments... ], or nil. */
+static NSArray *PlaceholderCommand(NSString *app)
 {
-  NSString *program = browser;
-  if ([[browser pathExtension] isEqual:@"app"])
-    program = [[NSBundle bundleWithPath:browser] executablePath];
+  NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:
+                                        [app stringByAppendingPathComponent:@"Resources/Install.plist"]];
+  if (!plist)
+    return nil;
+  NSString *command = Str(plist[@"postinstall_command"]);
+  struct utsname u;
+  NSString *os = uname(&u) == 0 ? [[NSString stringWithUTF8String:u.sysname] lowercaseString] : @"";
+  /* NextBSD is FreeBSD underneath. */
+  if ([os isEqual:@"nextbsd"])
+    os = @"freebsd";
+  NSDictionary *mine = plist[@"os_overrides"][os];
+  if ([mine isKindOfClass:[NSDictionary class]] && Str(mine[@"postinstall_command"]))
+    command = mine[@"postinstall_command"];
+  NSMutableArray *words = [NSMutableArray array];
+  for (NSString *w in [command componentsSeparatedByString:@" "])
+    if ([w length])
+      [words addObject:w];
+  return [words count] ? words : nil;
+}
+
+static BOOL Run(NSString *program, NSArray *args)
+{
   if (![[NSFileManager defaultManager] isExecutableFileAtPath:program])
     return NO;
   @try {
-    [NSTask launchedTaskWithLaunchPath:program arguments:@[ [url absoluteString] ]];
+    [NSTask launchedTaskWithLaunchPath:program arguments:args];
   } @catch (NSException *e) {
     return NO;
   }
   return YES;
+}
+
+/* Starts browser (an .app, or a program such as /usr/local/bin/firefox)
+ * with url. */
++ (BOOL)launch:(NSString *)browser url:(NSURL *)url
+{
+  NSString *u = [url absoluteString];
+  if (![[browser pathExtension] isEqual:@"app"])
+    return Run(browser, @[ u ]);
+  NSArray *command = PlaceholderCommand(browser);
+  if (command) {
+    NSString *program = command[0];
+    NSArray *args = [[command subarrayWithRange:NSMakeRange(1, [command count] - 1)] arrayByAddingObject:u];
+    if (Run(program, args))
+      return YES;
+    /* Not installed yet: the app (OnDemand) offers to install it. */
+    [[NSWorkspace sharedWorkspace] launchApplication:browser];
+    NSAlert *a = [[NSAlert alloc] init];
+    [a setMessageText:[NSString stringWithFormat:T(@"%@ is not installed yet.", @"%@ はまだインストールされていません。"),
+                                                [[browser lastPathComponent] stringByDeletingPathExtension]]];
+    [a setInformativeText:T(@"Once it is installed, click Open in Browser again. The question is on the clipboard too.",
+                            @"インストールが終わったら、もう一度「ブラウザで開く」を押してください。質問文はクリップボードにも入っています。")];
+    [a runModal];
+    return YES;
+  }
+  return Run([[NSBundle bundleWithPath:browser] executablePath], @[ u ]);
 }
 
 + (BOOL)chooseBrowser
