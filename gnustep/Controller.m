@@ -190,12 +190,25 @@ static NSArray *Programs(NSArray *log)
 
 @end
 
+@interface Controller ()
+- (NSString *)acceptOf:(NSDictionary *)l;
+- (BOOL)alwaysOpen:(NSDictionary *)l;
+- (void)showInbound;
+- (void)listenerChosen:(id)sender;
+@end
+
 @implementation Controller {
   NSWindow *window;
   NSTabView *tabs;
   ProgramsTab *apps, *system;
   ListPane *now, *listening;
   NSTextField *status, *reachNote;
+  /* Who may connect from outside (pf): GetInbound's answer, the line above
+   * the list with its button, and the choice for the chosen program. */
+  NSDictionary *inbound;
+  NSTextField *inboundText, *acceptLabel, *said;
+  NSButton *inboundButton;
+  NSPopUpButton *acceptPopup;
   Daemon *daemon;
   NSTimer *timer;
 }
@@ -266,16 +279,47 @@ static NSArray *Programs(NSArray *log)
 
   NSView *lv = [[NSView alloc] initWithFrame:r];
   [lv setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
-  listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 44, r.size.width, r.size.height - 44)
-                                      columns:@[ @[ @"icon", @"", @22 ], @[ @"name", T(@"Program", @"プログラム"), @200 ],
-                                                 @[ @"port", T(@"Port", @"ポート"), @210 ],
-                                                 @[ @"local", T(@"Waiting on", @"待っているアドレス"), @150 ],
-                                                 @[ @"reach", T(@"Who can reach it", @"届く範囲"), @300 ] ]
+  const CGFloat lw = r.size.width, lh = r.size.height;
+  inboundText = Label(NSMakeRect(0, lh - 26, lw - 180, 20), @"");
+  [inboundText setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
+  [lv addSubview:inboundText];
+  inboundButton = [[NSButton alloc] initWithFrame:NSMakeRect(lw - 170, lh - 30, 170, 26)];
+  [inboundButton setBezelStyle:NSRoundedBezelStyle];
+  [inboundButton setTitle:T(@"Manage...", @"管理する…")];
+  [inboundButton setTarget:self];
+  [inboundButton setAction:@selector(toggleInbound:)];
+  [inboundButton setEnabled:NO];
+  [inboundButton setAutoresizingMask:NSViewMinXMargin | NSViewMinYMargin];
+  [lv addSubview:inboundButton];
+  listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 76, lw, lh - 112)
+                                      columns:@[ @[ @"icon", @"", @22 ], @[ @"name", T(@"Program", @"プログラム"), @190 ],
+                                                 @[ @"port", T(@"Port", @"ポート"), @190 ],
+                                                 @[ @"local", T(@"Waiting on", @"待っているアドレス"), @140 ],
+                                                 @[ @"reach", T(@"Who can reach it", @"届く範囲"), @200 ],
+                                                 @[ @"accept", T(@"Accepts", @"受け付け"), @150 ] ]
                                      autosave:@"WGListening"];
+  [listening setTarget:self];
+  [listening setAction:@selector(listenerChosen:)];
   [lv addSubview:[listening view]];
-  reachNote = Label(NSMakeRect(0, 0, r.size.width, 40),
-                    T(@"0.0.0.0 and :: mean all of this computer's addresses. Whether they can be reached from the Internet depends on your router. WhiteGate Lite does not manage who may connect yet.",
-                      @"0.0.0.0 と :: は、このコンピュータのすべてのアドレスで待つという意味です。インターネットから届くかどうかは、ルーターの設定によります。WhiteGate Lite では、受け付ける相手の管理はまだできません。"));
+  acceptLabel = Label(NSMakeRect(0, 48, 230, 20), T(@"The chosen program accepts:", @"選んだプログラムの受け付け："));
+  [acceptLabel setAutoresizingMask:NSViewMaxYMargin];
+  [lv addSubview:acceptLabel];
+  acceptPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(235, 44, 220, 26) pullsDown:NO];
+  for (NSString *t in @[ T(@"anyone", @"誰でも"), T(@"the LAN only", @"LAN 内だけ"), T(@"no one", @"受け付けない"),
+                         T(@"Anyone, for an hour", @"1 時間だけ誰でも") ])
+    [acceptPopup addItemWithTitle:t];
+  [acceptPopup setTarget:self];
+  [acceptPopup setAction:@selector(chooseAccept:)];
+  [acceptPopup setEnabled:NO];
+  [acceptPopup setAutoresizingMask:NSViewMaxYMargin];
+  [lv addSubview:acceptPopup];
+  said = Label(NSMakeRect(465, 48, lw - 465, 20), @"");
+  [said setTextColor:[NSColor redColor]];
+  [said setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
+  [lv addSubview:said];
+  reachNote = Label(NSMakeRect(0, 0, lw, 40),
+                    T(@"0.0.0.0 and :: mean all of this computer's addresses. While WhiteGate manages it, who may connect is as the Accepts column says; whether they can be reached from the Internet also depends on your router. Connections from inside this computer always pass.",
+                      @"0.0.0.0 と :: は、このコンピュータのすべてのアドレスで待つという意味です。管理しているあいだは、誰が接続できるかを「受け付け」の欄のとおりに決めます。インターネットから届くかどうかは、ルーターの設定にもよります。このコンピュータの中からの接続は、いつも通します。"));
   [reachNote setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
   [reachNote setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
   [[reachNote cell] setWraps:YES];
@@ -317,7 +361,7 @@ static NSArray *Programs(NSArray *log)
   /* The connections with the listeners: one to a port waiting for
    * connections came from outside. */
   NSArray *what = [tab isEqual:@"now"] ? @[ @"GetListeners", @"GetConnections" ]
-                : [tab isEqual:@"listening"] ? @[ @"GetListeners" ] : @[ @"GetLog" ];
+                : [tab isEqual:@"listening"] ? @[ @"GetInbound", @"GetListeners" ] : @[ @"GetLog" ];
   [daemon ask:[@[ @"GetStatus" ] arrayByAddingObjectsFromArray:what]];
 }
 
@@ -345,9 +389,16 @@ static NSArray *Programs(NSArray *log)
     [apps show:ps];
     [system show:ps];
   }
+  id inb = a[@"GetInbound"];
+  if ([inb isKindOfClass:[NSDictionary class]]) {
+    inbound = inb;
+    [self showInbound];
+  }
   id ls = a[@"GetListeners"];
-  if ([ls isKindOfClass:[NSArray class]])
+  if ([ls isKindOfClass:[NSArray class]]) {
     [listening setRows:[self listenerRows:ls]];
+    [self listenerChosen:nil];
+  }
   id conns = a[@"GetConnections"];
   if ([conns isKindOfClass:[NSArray class]])
     [now setRows:[self connectionRows:conns listeners:[ls isKindOfClass:[NSArray class]] ? ls : @[]]];
@@ -392,14 +443,126 @@ static NSArray *Programs(NSArray *log)
       continue;
     [seen addObject:key];
     NSString *local = Str(l[@"local"]) ?: @"";
+    NSString *accept = [self acceptOf:l];
     [rows addObject:@{ @"key" : key, @"icon" : [Words programIcon:l] ?: [NSNull null], @"name" : [Words name:l],
                        @"port" : [Words port:Num(l[@"lport"]) proto:Str(l[@"proto"])], @"local" : local,
-                       @"reach" : [Words reach:local], @"lport" : @(Num(l[@"lport"])) }];
+                       @"reach" : [Words reach:local], @"lport" : @(Num(l[@"lport"])),
+                       @"accept" : accept ?: @"", @"app" : Str(l[@"app"]) ?: @"",
+                       @"choosable" : @(accept && ![l[@"reach"] isEqual:@"local"] && ![self alwaysOpen:l]) }];
   }
   return [rows sortedArrayUsingComparator:^NSComparisonResult(id x, id y) {
     long long p = [x[@"lport"] longLongValue], q = [y[@"lport"] longLongValue];
     return p < q ? NSOrderedAscending : p > q ? NSOrderedDescending : [x[@"local"] compare:y[@"local"]];
   }];
+}
+
+#pragma mark Who may connect from outside
+
+- (BOOL)inboundOn
+{
+  return [inbound[@"on"] boolValue];
+}
+
+- (BOOL)alwaysOpen:(NSDictionary *)l
+{
+  NSString *port = [NSString stringWithFormat:@"%lld/%@", Num(l[@"lport"]), Str(l[@"proto"]) ?: @""];
+  id open = inbound[@"always_open"];
+  return [open isKindOfClass:[NSArray class]] && [open containsObject:port];
+}
+
+/* What the Accepts column says for a listener; nil while not managed. */
+- (NSString *)acceptOf:(NSDictionary *)l
+{
+  if (![self inboundOn])
+    return nil;
+  if ([l[@"reach"] isEqual:@"local"])
+    return T(@"this computer only", @"このコンピュータの中だけ");
+  if ([self alwaysOpen:l])
+    return T(@"always (DHCP)", @"常に（DHCP）");
+  id services = inbound[@"services"];
+  NSDictionary *rule = [services isKindOfClass:[NSDictionary class]] ? services[Str(l[@"app"]) ?: @""] : nil;
+  NSString *a = [rule isKindOfClass:[NSDictionary class]] ? Str(rule[@"accept"]) : nil;
+  if ([a isEqual:@"any"]) {
+    long long until = Num(rule[@"until"]);
+    if (until > 0) {
+      NSDateFormatter *f = [[NSDateFormatter alloc] init];
+      [f setDateFormat:@"HH:mm"];
+      NSString *t = [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:until]];
+      return [NSString stringWithFormat:T(@"anyone, until %@", @"誰でも（%@ まで）"), t];
+    }
+    return T(@"anyone", @"誰でも");
+  }
+  if ([a isEqual:@"lan"])
+    return T(@"the LAN only", @"LAN 内だけ");
+  return T(@"no one", @"受け付けない");
+}
+
+- (void)showInbound
+{
+  NSString *text = [self inboundOn]
+                     ? T(@"WhiteGate decides who may connect to the programs below.", @"下のプログラムに誰が接続できるかを、WhiteGate が決めています。")
+                     : T(@"WhiteGate does not decide who may connect: it only shows them.", @"外からの受け付けは管理していません（見せるだけです）。");
+  NSString *problem = Str(inbound[@"problem"]);
+  if (problem && [self inboundOn])
+    text = [NSString stringWithFormat:@"%@ %@%@", text, T(@"The rules cannot be put in place: ", @"受け付けの規則を入れられません："), problem];
+  [inboundText setStringValue:text];
+  [inboundText setTextColor:problem && [self inboundOn] ? [NSColor redColor] : [NSColor controlTextColor]];
+  [inboundButton setTitle:[self inboundOn] ? T(@"Stop Managing", @"管理をやめる") : T(@"Manage...", @"管理する…")];
+  [inboundButton setEnabled:YES];
+}
+
+- (void)listenerChosen:(id)sender
+{
+  NSDictionary *row = [listening chosen];
+  BOOL can = [self inboundOn] && [row[@"choosable"] boolValue];
+  [acceptPopup setEnabled:can];
+  [acceptLabel setTextColor:can ? [NSColor controlTextColor] : [NSColor disabledControlTextColor]];
+  if (!can)
+    return;
+  id services = inbound[@"services"];
+  NSDictionary *rule = [services isKindOfClass:[NSDictionary class]] ? services[row[@"app"]] : nil;
+  NSString *a = [rule isKindOfClass:[NSDictionary class]] ? Str(rule[@"accept"]) : nil;
+  NSInteger i = [a isEqual:@"any"] ? (Num(rule[@"until"]) > 0 ? 3 : 0) : [a isEqual:@"lan"] ? 1 : 2;
+  [acceptPopup selectItemAtIndex:i];
+}
+
+/* After a change: what went wrong, or nothing; then the list again. */
+- (void (^)(NSString *))afterChange
+{
+  __weak Controller *me = self;
+  return ^(NSString *error) {
+    Controller *c = me;
+    if (!c)
+      return;
+    [c->said setStringValue:error ?: @""];
+    [c refresh:nil];
+  };
+}
+
+- (void)toggleInbound:(id)sender
+{
+  if ([self inboundOn]) {
+    [daemon setInbound:NO done:[self afterChange]];
+    return;
+  }
+  NSAlert *alert = [[NSAlert alloc] init];
+  [alert setMessageText:T(@"Manage who may connect?", @"外からの受け付けを管理しますか？")];
+  [alert setInformativeText:T(@"The programs waiting now will accept connections from the LAN only. Those that start waiting later will not accept any until you choose. Connections from inside this computer always pass.",
+                              @"いま待ち受けているプログラムは、LAN 内からだけ受け付けます。これから待ち受けを始めるものは、選ぶまで受け付けません。このコンピュータの中からの接続は、いつも通します。")];
+  [alert addButtonWithTitle:T(@"Manage", @"管理する")];
+  [alert addButtonWithTitle:T(@"Cancel", @"キャンセル")];
+  if ([alert runModal] == NSAlertFirstButtonReturn)
+    [daemon setInbound:YES done:[self afterChange]];
+}
+
+- (void)chooseAccept:(id)sender
+{
+  NSDictionary *row = [listening chosen];
+  if (![row[@"choosable"] boolValue])
+    return;
+  NSInteger i = [acceptPopup indexOfSelectedItem];
+  NSString *accept = i == 1 ? @"lan" : i == 2 ? @"none" : @"any";
+  [daemon setInboundRule:row[@"app"] accept:accept minutes:i == 3 ? 60 : 0 done:[self afterChange]];
 }
 
 - (void)copy:(id)sender

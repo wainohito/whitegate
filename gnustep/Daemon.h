@@ -15,4 +15,10 @@
 /* Asks each of methods (that take nothing and answer a string), unless
  * the last asking has not finished. */
 - (void)ask:(NSArray *)methods;
+/* Changes who may connect from outside: SetInbound(on), or
+ * SetInboundRule(app, accept, minutes). done, on the main thread, gets nil
+ * or what went wrong. */
+- (void)setInbound:(BOOL)on done:(void (^)(NSString *error))done;
+- (void)setInboundRule:(NSString *)app accept:(NSString *)accept minutes:(unsigned)minutes
+                  done:(void (^)(NSString *error))done;
 @end

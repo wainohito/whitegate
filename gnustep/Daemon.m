@@ -74,6 +74,64 @@ static id Call(GDBusConnection *bus, NSString *method, NSString **problem, NSStr
   }
 }
 
+/* A call that changes something: nil, or what went wrong. On a thread. */
+static NSString *Change(const char *method, GVariant *args)
+{
+  GError *err = NULL;
+  NSString *problem = nil;
+  GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &err);
+  if (bus) {
+    GVariant *r = g_dbus_connection_call_sync(bus, "org.whitegate.Daemon1", "/org/whitegate/Daemon1",
+                                              "org.whitegate.Daemon1", method, args, NULL,
+                                              G_DBUS_CALL_FLAGS_NONE, 30000, NULL, &err);
+    if (r)
+      g_variant_unref(r);
+    g_object_unref(bus);
+  } else {
+    g_variant_unref(g_variant_ref_sink(args));
+  }
+  if (err) {
+    g_dbus_error_strip_remote_error(err);
+    problem = [NSString stringWithUTF8String:err->message];
+    g_clear_error(&err);
+  }
+  return problem;
+}
+
+- (void)change:(NSDictionary *)job
+{
+  @autoreleasepool {
+    GVariant *args = [job[@"method"] isEqual:@"SetInbound"]
+                       ? g_variant_new("(b)", (gboolean)[job[@"on"] boolValue])
+                       : g_variant_new("(ssu)", [job[@"app"] UTF8String], [job[@"accept"] UTF8String],
+                                       (guint32)[job[@"minutes"] unsignedIntValue]);
+    NSString *problem = Change([job[@"method"] UTF8String], args);
+    [self performSelectorOnMainThread:@selector(changed:)
+                           withObject:@{ @"done" : job[@"done"], @"problem" : problem ?: [NSNull null] }
+                        waitUntilDone:NO];
+  }
+}
+
+- (void)changed:(NSDictionary *)r
+{
+  void (^done)(NSString *) = r[@"done"];
+  done(r[@"problem"] == [NSNull null] ? nil : r[@"problem"]);
+}
+
+- (void)setInbound:(BOOL)on done:(void (^)(NSString *error))done
+{
+  [NSThread detachNewThreadSelector:@selector(change:) toTarget:self
+                         withObject:@{ @"method" : @"SetInbound", @"on" : @(on), @"done" : [done copy] }];
+}
+
+- (void)setInboundRule:(NSString *)app accept:(NSString *)accept minutes:(unsigned)minutes
+                  done:(void (^)(NSString *error))done
+{
+  [NSThread detachNewThreadSelector:@selector(change:) toTarget:self
+                         withObject:@{ @"method" : @"SetInboundRule", @"app" : app, @"accept" : accept,
+                                       @"minutes" : @(minutes), @"done" : [done copy] }];
+}
+
 - (void)done:(NSDictionary *)all
 {
   busy = NO;
