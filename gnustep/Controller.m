@@ -195,13 +195,16 @@ static NSArray *Programs(NSArray *log)
 - (BOOL)alwaysOpen:(NSDictionary *)l;
 - (NSInteger)acceptIndexOf:(NSDictionary *)l;
 - (void)showInbound;
+- (void)programChosen:(id)sender;
 @end
 
 @implementation Controller {
   NSWindow *window;
   NSTabView *tabs;
   ProgramsTab *apps, *system;
-  ListPane *now, *listening;
+  ListPane *now, *listening, *waitsOn;
+  /* The listeners of each program (app key -> rows of waitsOn). */
+  NSDictionary *listenersOf;
   NSTextField *status, *reachNote;
   /* Who may connect from outside (pf): GetInbound's answer, the line above
    * the list with its button, and the choice for the chosen program. */
@@ -289,18 +292,28 @@ static NSArray *Programs(NSArray *log)
   [inboundButton setEnabled:NO];
   [inboundButton setAutoresizingMask:NSViewMinXMargin | NSViewMinYMargin];
   [lv addSubview:inboundButton];
-  listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 68, lw, lh - 104)
-                                      columns:@[ @[ @"icon", @"", @22 ], @[ @"name", T(@"Program", @"プログラム"), @190 ],
-                                                 @[ @"port", T(@"Port", @"ポート"), @190 ],
-                                                 @[ @"local", T(@"Waiting on", @"待っているアドレス"), @140 ],
-                                                 @[ @"reach", T(@"Who can reach it", @"届く範囲"), @190 ],
+  /* One row a program: who may connect is chosen per program (what pf
+   * is given are its ports, whichever they are now). Its ports and
+   * addresses are in the list under it, for the chosen program. */
+  listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 186, lw, lh - 222)
+                                      columns:@[ @[ @"icon", @"", @22 ], @[ @"name", T(@"Program", @"プログラム"), @200 ],
+                                                 @[ @"port", T(@"Ports", @"ポート"), @260 ],
+                                                 @[ @"reach", T(@"Who can reach it", @"届く範囲"), @260 ],
                                                  @[ @"accept", T(@"Accepts", @"受け付け"), @170,
                                                     @[ T(@"anyone", @"誰でも"), T(@"the LAN only", @"LAN 内だけ"),
                                                        T(@"no one", @"受け付けない"), T(@"Anyone, for an hour", @"1 時間だけ誰でも") ] ] ]
-                                     autosave:@"WGListening"];
+                                     autosave:@"WGListeningPrograms"];
   [listening setTarget:self];
+  [listening setAction:@selector(programChosen:)];
   [listening setChoiceAction:@selector(chooseAccept:)];
   [lv addSubview:[listening view]];
+  waitsOn = [[ListPane alloc] initWithFrame:NSMakeRect(0, 68, lw, 112)
+                                    columns:@[ @[ @"port", T(@"Port", @"ポート"), @220 ],
+                                               @[ @"local", T(@"Waiting on", @"待っているアドレス"), @260 ],
+                                               @[ @"reach", T(@"Who can reach it", @"届く範囲"), @360 ] ]
+                                   autosave:@"WGWaitsOn"];
+  [[waitsOn view] setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
+  [lv addSubview:[waitsOn view]];
   said = Label(NSMakeRect(0, 44, lw, 20), @"");
   [said setTextColor:[NSColor redColor]];
   [said setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
@@ -388,8 +401,10 @@ static NSArray *Programs(NSArray *log)
     [self showInbound];
   }
   id ls = a[@"GetListeners"];
-  if ([ls isKindOfClass:[NSArray class]])
+  if ([ls isKindOfClass:[NSArray class]]) {
     [listening setRows:[self listenerRows:ls]];
+    [self programChosen:nil];
+  }
   id conns = a[@"GetConnections"];
   if ([conns isKindOfClass:[NSArray class]])
     [now setRows:[self connectionRows:conns listeners:[ls isKindOfClass:[NSArray class]] ? ls : @[]]];
@@ -422,31 +437,101 @@ static NSArray *Programs(NSArray *log)
   }];
 }
 
+/* How far a listener reaches: 0 this computer only, 1 the network of
+ * one address, 2 every network. */
+static int Reach(NSString *local)
+{
+  if ([local hasPrefix:@"127."] || [local isEqual:@"::1"])
+    return 0;
+  if (![local length] || [local isEqual:@"0.0.0.0"] || [local isEqual:@"::"] || [local isEqual:@"*"])
+    return 2;
+  return 1;
+}
+
+/* One row a program, its ports together; listenersOf keeps each one's
+ * ports and addresses for the list under it. */
 - (NSArray *)listenerRows:(NSArray *)ls
 {
-  NSMutableArray *rows = [NSMutableArray array];
-  NSMutableSet *seen = [NSMutableSet set];
+  NSMutableDictionary *byApp = [NSMutableDictionary dictionary];
+  NSMutableDictionary *first = [NSMutableDictionary dictionary];
   for (NSDictionary *l in ls) {
     if (![l isKindOfClass:[NSDictionary class]])
       continue;
-    NSString *key = [NSString stringWithFormat:@"%@|%@|%@|%@", l[@"app"], l[@"proto"], l[@"local"], l[@"lport"]];
-    if ([seen containsObject:key])
-      continue;
-    [seen addObject:key];
-    NSString *local = Str(l[@"local"]) ?: @"";
-    NSString *accept = [self acceptOf:l];
-    BOOL choosable = accept && ![l[@"reach"] isEqual:@"local"] && ![self alwaysOpen:l];
-    [rows addObject:@{ @"key" : key, @"icon" : [Words programIcon:l] ?: [NSNull null], @"name" : [Words name:l],
-                       @"port" : [Words port:Num(l[@"lport"]) proto:Str(l[@"proto"])], @"local" : local,
-                       @"reach" : [Words reach:local], @"lport" : @(Num(l[@"lport"])),
-                       @"accept" : accept ?: @"", @"app" : Str(l[@"app"]) ?: @"",
+    NSString *app = Str(l[@"app"]) ?: Str(l[@"name"]) ?: @"?";
+    NSMutableArray *mine = byApp[app];
+    if (!mine) {
+      mine = byApp[app] = [NSMutableArray array];
+      first[app] = l;
+    }
+    [mine addObject:l];
+  }
+  NSMutableArray *rows = [NSMutableArray array];
+  NSMutableDictionary *details = [NSMutableDictionary dictionary];
+  for (NSString *app in byApp) {
+    NSArray *mine = [byApp[app] sortedArrayUsingComparator:^NSComparisonResult(id x, id y) {
+      long long p = Num(x[@"lport"]), q = Num(y[@"lport"]);
+      return p < q ? NSOrderedAscending : p > q ? NSOrderedDescending
+                                                 : [Str(x[@"local"]) ?: @"" compare:Str(y[@"local"]) ?: @""];
+    }];
+    NSMutableArray *ports = [NSMutableArray array], *detail = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    int reach = 0;
+    BOOL outside = NO, onlyAlwaysOpen = YES;
+    NSDictionary *widest = mine[0];
+    for (NSDictionary *l in mine) {
+      NSString *local = Str(l[@"local"]) ?: @"";
+      NSString *port = [Words port:Num(l[@"lport"]) proto:Str(l[@"proto"])];
+      NSString *key = [NSString stringWithFormat:@"%@|%@", port, local];
+      if ([seen containsObject:key])
+        continue;
+      [seen addObject:key];
+      if (![ports containsObject:port])
+        [ports addObject:port];
+      int r = Reach(local);
+      if (r > reach) {
+        reach = r;
+        widest = l;
+      }
+      if (![l[@"reach"] isEqual:@"local"]) {
+        outside = YES;
+        if (![self alwaysOpen:l])
+          onlyAlwaysOpen = NO;
+      }
+      [detail addObject:@{ @"key" : key, @"port" : port, @"local" : local, @"reach" : [Words reach:local] }];
+    }
+    details[app] = detail;
+    NSDictionary *l = first[app];
+    NSString *accept = nil;
+    BOOL choosable = NO;
+    if ([self inboundOn]) {
+      if (!outside)
+        accept = T(@"this computer only", @"このコンピュータの中だけ");
+      else if (onlyAlwaysOpen)
+        accept = T(@"always (DHCP)", @"常に（DHCP）");
+      else {
+        accept = [self acceptOf:widest];
+        choosable = YES;
+      }
+    }
+    [rows addObject:@{ @"key" : app, @"app" : app, @"icon" : [Words programIcon:l] ?: [NSNull null],
+                       @"name" : [Words name:l], @"port" : [ports componentsJoinedByString:@", "],
+                       @"reach" : [Words reach:Str(widest[@"local"]) ?: @""], @"accept" : accept ?: @"",
+                       @"lport" : @(Num(mine[0][@"lport"])),
                        /* The pop-up's item, where it can be chosen. */
                        @"acceptIndex" : choosable ? @([self acceptIndexOf:l]) : [NSNull null] }];
   }
+  listenersOf = details;
   return [rows sortedArrayUsingComparator:^NSComparisonResult(id x, id y) {
     long long p = [x[@"lport"] longLongValue], q = [y[@"lport"] longLongValue];
-    return p < q ? NSOrderedAscending : p > q ? NSOrderedDescending : [x[@"local"] compare:y[@"local"]];
+    return p < q ? NSOrderedAscending : p > q ? NSOrderedDescending : [x[@"name"] compare:y[@"name"]];
   }];
+}
+
+/* The ports and addresses of the chosen program, under the list. */
+- (void)programChosen:(id)sender
+{
+  NSString *app = [listening chosen][@"app"];
+  [waitsOn setRows:app ? listenersOf[app] ?: @[] : @[]];
 }
 
 #pragma mark Who may connect from outside
@@ -560,7 +645,7 @@ static NSArray *Programs(NSArray *log)
   if ([tab isEqual:@"now"])
     text = [now chosenText];
   else if ([tab isEqual:@"listening"])
-    text = [listening chosenText];
+    text = [window firstResponder] == [waitsOn table] ? [waitsOn chosenText] : [listening chosenText];
   else {
     ProgramsTab *p = [tab isEqual:@"apps"] ? apps : system;
     text = [window firstResponder] == [[p places] table] ? [[p places] chosenText] : [[p list] chosenText];

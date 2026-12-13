@@ -1,5 +1,25 @@
 #import "ListPane.h"
 
+@interface ListPane ()
+- (NSNumber *)indexIn:(NSTableColumn *)col row:(NSInteger)r;
+@end
+
+/* A pop-up column: the pop-up in the rows that have a choice, text in the
+ * others. Through dataCellForRow:, which the theme (Eau) draws with; it
+ * does not ask the delegate's tableView:dataCellForTableColumn:row:. */
+@interface PopUpColumn : NSTableColumn
+@property (weak) ListPane *pane;
+@property (strong) NSCell *popUp;
+@end
+
+@implementation PopUpColumn
+- (NSCell *)dataCellForRow:(NSInteger)row
+{
+  ListPane *p = _pane;
+  return p && [p indexIn:self row:row] ? _popUp : [self dataCell];
+}
+@end
+
 @implementation ListPane {
   NSArray *columns;
   BOOL filling;
@@ -21,7 +41,8 @@
   popups = [NSMutableDictionary dictionary];
   texts = [NSMutableDictionary dictionary];
   for (NSArray *c in cols) {
-    NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:c[0]];
+    NSTableColumn *col = [c count] > 3 ? [[PopUpColumn alloc] initWithIdentifier:c[0]]
+                                       : [[NSTableColumn alloc] initWithIdentifier:c[0]];
     [[col headerCell] setStringValue:c[1]];
     [col setWidth:[c[2] floatValue]];
     [col setEditable:NO];
@@ -42,6 +63,8 @@
       [pop setFont:[[col dataCell] font]];
       popups[c[0]] = pop;
       texts[c[0]] = [col dataCell];
+      [(PopUpColumn *)col setPane:self];
+      [(PopUpColumn *)col setPopUp:pop];
       [col setEditable:YES];
     }
     [_table addTableColumn:col];
