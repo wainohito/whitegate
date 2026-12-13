@@ -228,7 +228,9 @@ struct ListeningView: View {
 			var ports: [String] = []
 			for k in kids {
 				let port = k.o["lport"] as? Int ?? 0, proto = k.o["proto"] as? String ?? ""
-				let p = "\(port)/\(proto)" + (Words.portUse(port, proto).map { " \($0)" } ?? "")
+				// The bare port: its use is in the rows under it, and the
+				// Accepts column must stay in sight.
+				let p = "\(port)/\(proto)"
 				if !ports.contains(p) { ports.append(p) }
 			}
 			let widest = kids.max { (wide[$0.o["reach"] as? String ?? ""] ?? 2) < (wide[$1.o["reach"] as? String ?? ""] ?? 2) }!

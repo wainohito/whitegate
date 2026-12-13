@@ -301,12 +301,12 @@ static NSArray *Programs(NSArray *log)
   [split setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
   listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 0, lw, lh - 222)
                                       columns:@[ @[ @"icon", @"", @22 ], @[ @"name", T(@"Program", @"プログラム"), @200 ],
-                                                 @[ @"port", T(@"Ports", @"ポート"), @260 ],
-                                                 @[ @"reach", T(@"Who can reach it", @"届く範囲"), @260 ],
+                                                 @[ @"port", T(@"Ports", @"ポート"), @150 ],
+                                                 @[ @"reach", T(@"Who can reach it", @"届く範囲"), @300 ],
                                                  @[ @"accept", T(@"Accepts", @"受け付け"), @170,
                                                     @[ T(@"anyone", @"誰でも"), T(@"the LAN only", @"LAN 内だけ"),
                                                        T(@"no one", @"受け付けない"), T(@"Anyone, for an hour", @"1 時間だけ誰でも") ] ] ]
-                                     autosave:@"WGListeningPrograms"];
+                                     autosave:@"WGListeningPrograms2"];
   [listening setTarget:self];
   [listening setAction:@selector(programChosen:)];
   [listening setChoiceAction:@selector(chooseAccept:)];
@@ -487,12 +487,15 @@ static int Reach(NSString *local)
     for (NSDictionary *l in mine) {
       NSString *local = Str(l[@"local"]) ?: @"";
       NSString *port = [Words port:Num(l[@"lport"]) proto:Str(l[@"proto"])];
+      /* In the program's row the bare port (its use is in the list under
+       * it): the Accepts column must stay in sight. */
+      NSString *bare = [NSString stringWithFormat:@"%lld/%@", Num(l[@"lport"]), Str(l[@"proto"]) ?: @"?"];
       NSString *key = [NSString stringWithFormat:@"%@|%@", port, local];
       if ([seen containsObject:key])
         continue;
       [seen addObject:key];
-      if (![ports containsObject:port])
-        [ports addObject:port];
+      if (![ports containsObject:bare])
+        [ports addObject:bare];
       int r = Reach(local);
       if (r > reach) {
         reach = r;
