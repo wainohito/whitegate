@@ -3,6 +3,8 @@
  * for connections from outside. The tabs are those of the macOS and Linux
  * windows. */
 #import "Controller.h"
+#import "Ask.h"
+#import "Detail.h"
 #import "ListPane.h"
 #import "Words.h"
 
@@ -66,6 +68,10 @@ static NSArray *Programs(NSArray *log)
 @property (readonly) ListPane *list, *places;
 - (instancetype)initWithFrame:(NSRect)frame system:(BOOL)system;
 - (void)show:(NSArray *)programs;
+/* What an AI said of each program (app -> note), shown with it. */
+@property (nonatomic, copy) NSDictionary *notes;
+/* Told -askAI: by the Ask an AI button. */
+@property (weak) id owner;
 @end
 
 @implementation ProgramsTab {
@@ -73,7 +79,8 @@ static NSArray *Programs(NSArray *log)
   NSArray *programs;
   NSView *detail;
   NSImageView *icon;
-  NSTextField *title, *exe, *runs, *heading, *none;
+  NSTextField *title, *exe, *runs, *about, *heading, *none;
+  NSButton *ask;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame system:(BOOL)sys
@@ -103,18 +110,29 @@ static NSArray *Programs(NSArray *log)
   [icon setImageScaling:NSImageScaleProportionallyUpOrDown];
   [icon setAutoresizingMask:NSViewMinYMargin];
   [detail addSubview:icon];
-  title = Label(NSMakeRect(70, H - 40, DW - 80, 26), @"");
+  title = Label(NSMakeRect(70, H - 40, DW - 230, 26), @"");
   [title setFont:[NSFont boldSystemFontOfSize:17]];
   exe = Label(NSMakeRect(70, H - 62, DW - 80, 20), @"");
   runs = Label(NSMakeRect(12, H - 92, DW - 24, 20), @"");
-  heading = Label(NSMakeRect(12, H - 120, DW - 24, 20), T(@"Where it connected", @"通信先"));
+  /* What an AI said of it, when the person kept the answer. */
+  about = Label(NSMakeRect(12, H - 150, DW - 24, 54), @"");
+  [about setSelectable:YES];
+  [[about cell] setWraps:YES];
+  heading = Label(NSMakeRect(12, H - 172, DW - 24, 20), T(@"Where it connected", @"通信先"));
   [heading setFont:[NSFont boldSystemFontOfSize:0]];
-  for (NSTextField *t in @[ title, exe, runs, heading ]) {
+  ask = [[NSButton alloc] initWithFrame:NSMakeRect(DW - 150, H - 44, 140, 26)];
+  [ask setBezelStyle:NSRoundedBezelStyle];
+  [ask setTitle:T(@"Ask an AI...", @"AI に聞く…")];
+  [ask setTarget:self];
+  [ask setAction:@selector(askAI:)];
+  [ask setAutoresizingMask:NSViewMinXMargin | NSViewMinYMargin];
+  [detail addSubview:ask];
+  for (NSTextField *t in @[ title, exe, runs, about, heading ]) {
     [t setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
     [detail addSubview:t];
   }
   [exe setSelectable:YES];
-  _places = [[ListPane alloc] initWithFrame:NSMakeRect(12, 10, DW - 24, H - 136)
+  _places = [[ListPane alloc] initWithFrame:NSMakeRect(12, 10, DW - 24, H - 188)
                                     columns:@[ @[ @"icon", @"", @22 ], @[ @"place", T(@"Place", @"場所"), @100 ],
                                                @[ @"other", T(@"Other end", @"相手"), @180 ],
                                                @[ @"port", T(@"Port", @"ポート"), @160 ],
@@ -145,7 +163,7 @@ static NSArray *Programs(NSArray *log)
     if (app == system)
       continue;
     [mine addObject:p];
-    [rows addObject:@{ @"key" : p[@"key"], @"icon" : [Words programIcon:p] ?: [NSNull null],
+    [rows addObject:@{ @"key" : p[@"key"], @"app" : Str(p[@"app"]) ?: @"", @"icon" : [Words programIcon:p] ?: [NSNull null],
                        @"name" : [Words name:p], @"last" : [Words when:Num(p[@"last"])] }];
   }
   programs = mine;
@@ -160,7 +178,7 @@ static NSArray *Programs(NSArray *log)
   for (NSDictionary *q in programs)
     if ([q[@"key"] isEqual:key])
       p = q;
-  for (NSView *v in @[ icon, title, exe, runs, heading, [_places view] ])
+  for (NSView *v in @[ icon, title, exe, runs, about, heading, ask, [_places view] ])
     [v setHidden:p == nil];
   [none setHidden:p != nil];
   if (!p) {
@@ -174,6 +192,9 @@ static NSArray *Programs(NSArray *log)
   [exe setStringValue:Str(p[@"exe"]) ?: Str(p[@"app"]) ?: @""];
   [runs setStringValue:[NSString stringWithFormat:@"%@: %@", T(@"Runs as", @"動かしているユーザー"),
                                                   [Words runsAs:p[@"uid"]]]];
+  [about setStringValue:NoteText(_notes[Str(p[@"app"]) ?: @""])
+                          ?: T(@"No explanation yet: Ask an AI... finds out what it is, and WhiteGate remembers the answer.",
+                               @"説明はまだありません。「AI に聞く…」で調べると、その答えを WhiteGate が覚えます。")];
   NSMutableArray *rows = [NSMutableArray array];
   for (NSDictionary *e in p[@"entries"]) {
     NSString *place = [Words placeOf:e];
@@ -188,6 +209,24 @@ static NSArray *Programs(NSArray *log)
   [_places setRows:rows];
 }
 
+- (void)setNotes:(NSDictionary *)n
+{
+  if ([n isEqual:_notes])
+    return;
+  _notes = [n copy];
+  [self chose:nil];
+}
+
+- (void)askAI:(id)sender
+{
+  [_owner askAI:sender];
+}
+
+- (void)showDetails:(id)sender
+{
+  [_owner showDetails:sender];
+}
+
 @end
 
 @interface Controller ()
@@ -196,6 +235,8 @@ static NSArray *Programs(NSArray *log)
 - (NSInteger)acceptIndexOf:(NSDictionary *)l;
 - (void)showInbound;
 - (void)programChosen:(id)sender;
+- (void)askAI:(id)sender;
+- (void)showDetails:(id)sender;
 @end
 
 @implementation Controller {
@@ -213,6 +254,14 @@ static NSArray *Programs(NSArray *log)
   NSButton *inboundButton;
   Daemon *daemon;
   NSTimer *timer;
+  /* What whitegated last said: the record, who waits, the connections
+   * now (each kept by its program), and what an AI said of each. */
+  NSArray *lastLog, *lastListeners;
+  NSMutableDictionary *sources;
+  NSDictionary *notes;
+  /* The program whose details (or Ask an AI) are to open once the
+   * record and the listeners are in: @{ app, ask }. */
+  NSDictionary *pending;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n
@@ -332,6 +381,18 @@ static NSArray *Programs(NSArray *log)
   [[reachNote cell] setWraps:YES];
   [lv addSubview:reachNote];
 
+  /* Details and Ask an AI, for the program of a row: double-click, or
+   * the menu of the right button (as on macOS). */
+  [apps setOwner:self];
+  [system setOwner:self];
+  for (ListPane *l in @[ [apps list], [system list], now, listening ]) {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    [[menu addItemWithTitle:T(@"Show Details", @"詳しく見る") action:@selector(showDetails:) keyEquivalent:@""] setTarget:self];
+    [[menu addItemWithTitle:T(@"Ask an AI...", @"AI に聞く…") action:@selector(askAI:) keyEquivalent:@""] setTarget:self];
+    [l setMenu:menu];
+    [l setDoubleAction:@selector(showDetails:)];
+  }
+  [now setTarget:self];
   NSArray *items = @[ @[ @"apps", T(@"Apps", @"アプリ"), [apps view] ],
                       @[ @"system", T(@"System", @"OS（システム）"), [system view] ],
                       @[ @"now", T(@"Now", @"いまの通信"), [now view] ],
@@ -372,9 +433,16 @@ static NSArray *Programs(NSArray *log)
   NSString *tab = [[tabs selectedTabViewItem] identifier];
   /* The connections with the listeners: one to a port waiting for
    * connections came from outside. */
-  NSArray *what = [tab isEqual:@"now"] ? @[ @"GetListeners", @"GetConnections" ]
-                : [tab isEqual:@"listening"] ? @[ @"GetInbound", @"GetListeners" ] : @[ @"GetLog" ];
-  [daemon ask:[@[ @"GetStatus" ] arrayByAddingObjectsFromArray:what]];
+  NSMutableArray *what = [NSMutableArray arrayWithObject:@"GetStatus"];
+  [what addObjectsFromArray:[tab isEqual:@"now"] ? @[ @"GetListeners", @"GetConnections" ]
+                          : [tab isEqual:@"listening"] ? @[ @"GetInbound", @"GetListeners" ] : @[ @"GetLog" ]];
+  [what addObject:@"GetNotes"];
+  /* For the details to open: the whole record and who waits. */
+  if (pending)
+    for (NSString *m in @[ @"GetLog", @"GetListeners" ])
+      if (![what containsObject:m])
+        [what addObject:m];
+  [daemon ask:what];
 }
 
 - (void)daemonAnswered:(NSDictionary *)a problem:(NSString *)problem detail:(NSString *)detail
@@ -395,8 +463,17 @@ static NSArray *Programs(NSArray *log)
                                                        @"記録のみ（外への通信は止めません）");
     [status setStringValue:[NSString stringWithFormat:@"WhiteGate Lite %@ · %@", Str(st[@"version"]) ?: @"", mode]];
   }
+  if (!sources)
+    sources = [NSMutableDictionary dictionary];
+  id ns = a[@"GetNotes"];
+  if ([ns isKindOfClass:[NSDictionary class]]) {
+    notes = ns;
+    [apps setNotes:notes];
+    [system setNotes:notes];
+  }
   id log = a[@"GetLog"];
   if ([log isKindOfClass:[NSArray class]]) {
+    lastLog = log;
     NSArray *ps = Programs(log);
     [apps show:ps];
     [system show:ps];
@@ -408,12 +485,75 @@ static NSArray *Programs(NSArray *log)
   }
   id ls = a[@"GetListeners"];
   if ([ls isKindOfClass:[NSArray class]]) {
+    lastListeners = ls;
+    for (NSDictionary *l in ls)
+      if ([l isKindOfClass:[NSDictionary class]] && Str(l[@"app"]))
+        sources[l[@"app"]] = l;
     [listening setRows:[self listenerRows:ls]];
     [self programChosen:nil];
   }
   id conns = a[@"GetConnections"];
-  if ([conns isKindOfClass:[NSArray class]])
+  if ([conns isKindOfClass:[NSArray class]]) {
+    for (NSDictionary *c in conns)
+      if ([c isKindOfClass:[NSDictionary class]] && Str(c[@"app"]))
+        sources[c[@"app"]] = c;
     [now setRows:[self connectionRows:conns listeners:[ls isKindOfClass:[NSArray class]] ? ls : @[]]];
+  }
+  if (pending && [log isKindOfClass:[NSArray class]] && [ls isKindOfClass:[NSArray class]]) {
+    NSDictionary *p = pending;
+    pending = nil;
+    [self open:p[@"app"] ask:[p[@"ask"] boolValue]];
+  }
+}
+
+/* The list of the tab in front. */
+- (ListPane *)pane
+{
+  NSString *tab = [[tabs selectedTabViewItem] identifier];
+  return [tab isEqual:@"apps"] ? [apps list] : [tab isEqual:@"system"] ? [system list]
+       : [tab isEqual:@"now"]  ? now
+                               : listening;
+}
+
+- (void)showDetails:(id)sender
+{
+  [self chosenProgramAsk:NO];
+}
+
+- (void)askAI:(id)sender
+{
+  [self chosenProgramAsk:YES];
+}
+
+/* Asks for the whole record and who waits now, then opens. */
+- (void)chosenProgramAsk:(BOOL)ask
+{
+  NSString *app = Str([[self pane] chosen][@"app"]);
+  if (![app length])
+    return;
+  pending = @{ @"app" : app, @"ask" : @(ask) };
+  [self refresh:nil];
+}
+
+- (void)open:(NSString *)app ask:(BOOL)ask
+{
+  NSMutableArray *records = [NSMutableArray array], *waits = [NSMutableArray array];
+  NSDictionary *program = nil;
+  for (NSDictionary *p in Programs(lastLog))
+    if ([p[@"app"] isEqual:app]) {
+      program = program ?: p;
+      [records addObjectsFromArray:p[@"entries"]];
+    }
+  for (NSDictionary *l in lastListeners)
+    if ([l isKindOfClass:[NSDictionary class]] && [l[@"app"] isEqual:app])
+      [waits addObject:l];
+  program = program ?: [waits firstObject] ?: sources[app];
+  if (!program)
+    return;
+  if (ask)
+    [AskPanel showFor:program records:records listening:waits daemon:daemon];
+  else
+    [DetailPanel showFor:program records:records listening:waits note:notes[app] daemon:daemon];
 }
 
 - (NSArray *)connectionRows:(NSArray *)conns listeners:(NSArray *)ls
@@ -432,7 +572,8 @@ static NSArray *Programs(NSArray *log)
               (!c[@"dir"] && [waiting containsObject:[NSString stringWithFormat:@"%@/%lld", c[@"proto"], Num(c[@"lport"])]]);
     /* The port of the service: this end's when the other end came in. */
     long long port = in ? Num(c[@"lport"]) : Num(c[@"port"]);
-    [rows addObject:@{ @"key" : key, @"icon" : [Words programIcon:c] ?: [NSNull null], @"name" : [Words name:c],
+    [rows addObject:@{ @"key" : key, @"app" : Str(c[@"app"]) ?: @"", @"icon" : [Words programIcon:c] ?: [NSNull null],
+                       @"name" : [Words name:c],
                        @"place" : [Words place:place],
                        @"other" : [(in ? @"← " : @"→ ") stringByAppendingString:[Words other:c]],
                        @"port" : [Words port:port proto:Str(c[@"proto"])],

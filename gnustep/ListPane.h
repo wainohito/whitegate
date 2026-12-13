@@ -22,6 +22,11 @@
  * changed; in other rows, the row's text shows as usual. */
 - (instancetype)initWithFrame:(NSRect)frame columns:(NSArray *)columns autosave:(NSString *)name;
 - (NSDictionary *)chosen;
+/* Told (with the pane) when a row is double-clicked. */
+@property SEL doubleAction;
+/* The menu of the rows (the right button): the row under the pointer is
+ * chosen first, so the menu's actions act on -chosen. */
+- (void)setMenu:(NSMenu *)menu;
 /* The chosen row as text, columns apart by tabs. */
 - (NSString *)chosenText;
 @end

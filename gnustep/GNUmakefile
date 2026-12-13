@@ -5,7 +5,7 @@ include $(GNUSTEP_MAKEFILES)/common.make
 
 APP_NAME = WhiteGate
 VERSION = 0.3.0
-WhiteGate_OBJC_FILES = main.m Controller.m Daemon.m ListPane.m Words.m
+WhiteGate_OBJC_FILES = main.m Controller.m Daemon.m ListPane.m Words.m Ask.m Detail.m
 WhiteGate_RESOURCE_FILES = WhiteGate.png
 WhiteGate_MAIN_MODEL_FILE =
 WhiteGate_APPLICATION_ICON = WhiteGate.png

@@ -103,6 +103,9 @@ static NSString *Change(const char *method, GVariant *args)
   @autoreleasepool {
     GVariant *args = [job[@"method"] isEqual:@"SetInbound"]
                        ? g_variant_new("(b)", (gboolean)[job[@"on"] boolValue])
+                     : [job[@"method"] isEqual:@"SaveNote"]
+                       ? g_variant_new("(sss)", [job[@"app"] UTF8String], [job[@"answer"] UTF8String],
+                                       [job[@"source"] UTF8String])
                        : g_variant_new("(ssu)", [job[@"app"] UTF8String], [job[@"accept"] UTF8String],
                                        (guint32)[job[@"minutes"] unsignedIntValue]);
     NSString *problem = Change([job[@"method"] UTF8String], args);
@@ -130,6 +133,14 @@ static NSString *Change(const char *method, GVariant *args)
   [NSThread detachNewThreadSelector:@selector(change:) toTarget:self
                          withObject:@{ @"method" : @"SetInboundRule", @"app" : app, @"accept" : accept,
                                        @"minutes" : @(minutes), @"done" : [done copy] }];
+}
+
+- (void)saveNote:(NSString *)app answer:(NSString *)answer source:(NSString *)source
+            done:(void (^)(NSString *error))done
+{
+  [NSThread detachNewThreadSelector:@selector(change:) toTarget:self
+                         withObject:@{ @"method" : @"SaveNote", @"app" : app, @"answer" : answer ?: @"",
+                                       @"source" : source ?: @"?", @"done" : [done copy] }];
 }
 
 - (void)done:(NSDictionary *)all

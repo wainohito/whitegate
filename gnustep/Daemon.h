@@ -21,4 +21,7 @@
 - (void)setInbound:(BOOL)on done:(void (^)(NSString *error))done;
 - (void)setInboundRule:(NSString *)app accept:(NSString *)accept minutes:(unsigned)minutes
                   done:(void (^)(NSString *error))done;
+/* Keeps what an AI said about app (SaveNote); an empty answer forgets. */
+- (void)saveNote:(NSString *)app answer:(NSString *)answer source:(NSString *)source
+            done:(void (^)(NSString *error))done;
 @end

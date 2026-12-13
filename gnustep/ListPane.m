@@ -20,6 +20,23 @@
 }
 @end
 
+/* A table whose menu (the right button) is for the row under the
+ * pointer: that row is chosen first, as on macOS. */
+@interface RowTable : NSTableView
+@end
+
+@implementation RowTable
+- (NSMenu *)menuForEvent:(NSEvent *)e
+{
+  NSInteger r = [self rowAtPoint:[self convertPoint:[e locationInWindow] fromView:nil]];
+  if (r < 0)
+    return nil;
+  if (![self isRowSelected:r])
+    [self selectRowIndexes:[NSIndexSet indexSetWithIndex:r] byExtendingSelection:NO];
+  return [self menu];
+}
+@end
+
 @implementation ListPane {
   NSArray *columns;
   BOOL filling;
@@ -37,7 +54,7 @@
   [_view setHasHorizontalScroller:NO];
   [_view setBorderType:NSBezelBorder];
   [_view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
-  _table = [[NSTableView alloc] initWithFrame:[[_view contentView] bounds]];
+  _table = [[RowTable alloc] initWithFrame:[[_view contentView] bounds]];
   popups = [NSMutableDictionary dictionary];
   texts = [NSMutableDictionary dictionary];
   for (NSArray *c in cols) {
@@ -75,6 +92,8 @@
   [_table setAllowsEmptySelection:YES];
   [_table setDataSource:self];
   [_table setDelegate:self];
+  [_table setTarget:self];
+  [_table setDoubleAction:@selector(doubleClicked:)];
   if (name) {
     [_table setAutosaveName:name];
     [_table setAutosaveTableColumns:YES];
@@ -107,6 +126,18 @@
 {
   NSInteger r = [_table selectedRow];
   return r >= 0 && r < (NSInteger)[_rows count] ? _rows[r] : nil;
+}
+
+- (void)setMenu:(NSMenu *)menu
+{
+  [_table setMenu:menu];
+}
+
+- (void)doubleClicked:(id)sender
+{
+  id t = _target;
+  if (t && _doubleAction && [_table clickedRow] >= 0)
+    [NSApp sendAction:_doubleAction to:t from:self];
 }
 
 - (NSString *)chosenText
