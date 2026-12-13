@@ -15,6 +15,7 @@
 /* sock.c: the process holding a socket (by sock.c's id), 0 if none. */
 int wg_bsd_pid_of(uint32_t id);
 void wg_bsd_files_refresh(void);
+void wg_bsd_files_refresh_now(void);
 
 /* flows.c: packets seen on the interfaces (bpf), for DNS answers and the
  * bytes of each connection. */

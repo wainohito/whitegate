@@ -56,6 +56,10 @@ uninstall:
 	@echo "The records stay in $(STATE)."
 
 clean:
-	rm -rf obj whitegated whitegatectl
+	rm -rf obj whitegated whitegatectl t_sock
 
 .PHONY: all install uninstall clean
+
+# Checks that need this computer's sockets: sudo ./t_sock
+t_sock: tests/t_sock.c obj/sock.o obj/proc.o obj/appinfo.o obj/shared-addr.o
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)

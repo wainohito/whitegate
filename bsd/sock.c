@@ -239,6 +239,9 @@ int wg_bsd_pid_of(uint32_t id) {
 	if (!addr) {
 		return 0;
 	}
+	/* Kernel addresses are used again as soon as a socket closes: a
+	 * reading older than a moment may name a process long gone. */
+	read_files();
 	gpointer v;
 	if (!g_hash_table_lookup_extended(addr_pid, addr, NULL, &v)) {
 		files_read = 0; /* opened since the last reading */
@@ -251,5 +254,10 @@ int wg_bsd_pid_of(uint32_t id) {
 }
 
 void wg_bsd_files_refresh(void) {
+	read_files();
+}
+
+void wg_bsd_files_refresh_now(void) {
+	files_read = 0;
 	read_files();
 }

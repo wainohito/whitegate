@@ -143,7 +143,14 @@ WgProc *wg_proc_for_pid(int pid) {
 
 WgProc *wg_proc_for_inode(uint32_t inode) {
 	const int pid = inode ? wg_bsd_pid_of(inode) : 0;
-	return pid ? wg_proc_for_pid(pid) : NULL;
+	WgProc *p = pid ? wg_proc_for_pid(pid) : NULL;
+	if (pid && !p) {
+		/* Gone since kern.file was read: read it again. */
+		wg_bsd_files_refresh_now();
+		const int again = wg_bsd_pid_of(inode);
+		p = again && again != pid ? wg_proc_for_pid(again) : NULL;
+	}
+	return p;
 }
 
 WgProc *wg_proc_for_socket(uint32_t inode, uid_t uid) {
