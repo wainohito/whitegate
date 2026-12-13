@@ -72,6 +72,19 @@ static bool proc_info(int pid, struct kinfo_proc *kp) {
 
 /* Programs of the system: those under these folders, run by a system
  * account or started by launchd for the system. */
+/* Folders of the system's services, whoever runs them (sshd-session runs
+ * as the person who logged in). */
+static bool service_path(const char *exe) {
+	static const char *const dirs[] = { "/sbin/", "/usr/sbin/", "/usr/libexec/", "/libexec/",
+		"/System/Library/Tools/", "/usr/local/sbin/", "/usr/local/libexec/", NULL };
+	for (int i = 0; dirs[i]; i++) {
+		if (g_str_has_prefix(exe, dirs[i])) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static bool system_path(const char *exe) {
 	static const char *const dirs[] = { "/sbin/", "/usr/sbin/", "/usr/libexec/", "/bin/", "/usr/bin/",
 		"/System/Library/CoreServices/", "/System/Library/Tools/", "/System/Library/Libraries/",
@@ -129,10 +142,12 @@ WgProc *wg_proc_for_pid(int pid) {
 	g_free(base);
 	g_ptr_array_free(argv, TRUE);
 	g_free(storage);
-	/* A person's programs are apps; a system account's, or a service
-	 * started by launchd (parent 1) from a system folder, the system's. */
+	/* A person's programs are apps; a system account's, a program from a
+	 * folder of services, or one started by launchd (parent 1) from a
+	 * system folder, the system's. */
 	const bool by_launchd = kp.ki_ppid == 1;
-	const bool system = p->uid < 1000 || (by_launchd && system_path(p->exe) && !strstr(p->exe, ".app/"));
+	const bool system = p->uid < 1000 || service_path(p->exe) ||
+		(by_launchd && system_path(p->exe) && !strstr(p->exe, ".app/"));
 	p->kind = g_strdup(system ? "system" : "app");
 	wg_appinfo_fill(p);
 	/* A GNUstep application is its bundle, whichever program in it runs. */
