@@ -23,8 +23,12 @@ bool wg_flows_start(void);
 void wg_flows_stop(void);
 
 /* pf.c: who may connect from outside. */
+void wg_pf_init(const char *state);
 bool wg_pf_apply(void);
 void wg_pf_remove(void);
+char *wg_pf_json(bool admin);
+void wg_pf_set_on(bool on);
+bool wg_pf_set_rule(const char *app, const char *accept, guint minutes, char **error);
 
 /* appinfo.c: the .app bundle a program is in, or NULL. */
 char *wg_bsd_bundle_of(const char *exe);

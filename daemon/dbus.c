@@ -40,6 +40,13 @@ static const char XML[] =
 	"  <method name='RegisterAgent'/>"
 	"  <method name='GetTraffic'><arg type='s' direction='in'/><arg type='s' direction='out'/></method>"
 	"  <method name='GetTrafficSeries'><arg type='s' direction='in'/><arg type='s' direction='out'/></method>"
+#ifndef __linux__
+	/* Who may connect from outside (pf.c): GetInbound, SetInbound(on),
+	 * SetInboundRule(app, "any"|"lan"|"none", minutes of "any", 0 for good). */
+	"  <method name='GetInbound'><arg type='s' direction='out'/></method>"
+	"  <method name='SetInbound'><arg type='b' direction='in'/></method>"
+	"  <method name='SetInboundRule'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='u' direction='in'/></method>"
+#endif
 	"  <signal name='Changed'><arg type='s'/></signal>"
 	"  <signal name='Ask'><arg type='s'/></signal>"
 	"  <signal name='AskDone'><arg type='u'/></signal>"
@@ -460,7 +467,7 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 	char *json = NULL;
 	static const char *const changes[] = { "ClearLog", "SetMode", "StartProtection", "SetAppRule",
 		"SetHostRule", "SetServiceRule", "ForgetRule", "Answer", "SetAdblock", "UpdateAdblock",
-		"SetEnabled", "Pause", "AllowFor", NULL };
+		"SetEnabled", "Pause", "AllowFor", "SetInbound", "SetInboundRule", NULL };
 	for (int i = 0; changes[i]; i++) {
 		if (strcmp(method, changes[i]) == 0 && !may_change(sender)) {
 			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.NotAllowed",
@@ -570,6 +577,26 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 		wg_dbus_changed("rules");
 		g_dbus_method_invocation_return_value(inv, NULL);
 		return;
+#ifndef __linux__
+	} else if (strcmp(method, "SetInbound") == 0) {
+		gboolean want = FALSE;
+		g_variant_get(params, "(b)", &want);
+		wg_pf_set_on(want);
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+	} else if (strcmp(method, "SetInboundRule") == 0) {
+		const char *app = NULL, *accept = NULL;
+		guint32 minutes = 0;
+		char *error = NULL;
+		g_variant_get(params, "(&s&su)", &app, &accept, &minutes);
+		if (!wg_pf_set_rule(app, accept, minutes, &error)) {
+			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.Invalid", error);
+			g_free(error);
+			return;
+		}
+		g_dbus_method_invocation_return_value(inv, NULL);
+		return;
+#endif
 	} else if (strcmp(method, "ForgetRule") == 0) {
 		const char *app = NULL;
 		g_variant_get(params, "(&s)", &app);
@@ -621,6 +648,12 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 		json = sockets_json(false);
 	} else if (strcmp(method, "GetListeners") == 0) {
 		json = sockets_json(true);
+#ifndef __linux__
+	} else if (strcmp(method, "GetInbound") == 0) {
+		/* The loaded pf rules only for an administrator. */
+		guint32 uid = (guint32)-1;
+		json = wg_pf_json(sender_uid(sender, &uid) && administrator(uid));
+#endif
 	} else if (strcmp(method, "ClearLog") == 0) {
 		wg_store_clear();
 		wg_traffic_clear();

@@ -62,6 +62,7 @@ int main(int argc, char **argv) {
 	if (!wg_flows_start()) {
 		return 1;
 	}
+	wg_pf_init(state);
 	wg_pf_apply();
 	g_unix_signal_add(SIGTERM, on_quit, NULL);
 	g_unix_signal_add(SIGINT, on_quit, NULL);
