@@ -66,6 +66,8 @@ static NSTextField *Text(NSRect r, NSString *s)
 }
 
 static NSMutableDictionary *panels; /* app -> its DetailPanel */
+/* Panels closed and replaced: kept, never freed (as Ask.m's). */
+static NSMutableArray *closed;
 
 @interface DetailPanel () <NSWindowDelegate>
 @end
@@ -86,9 +88,13 @@ static NSMutableDictionary *panels; /* app -> its DetailPanel */
   if (!panels)
     panels = [NSMutableDictionary dictionary];
   NSString *key = Str(p[@"app"]) ?: [Words name:p];
+  if (!closed)
+    closed = [NSMutableArray array];
   DetailPanel *old = panels[key];
-  if (old)
+  if (old) {
     [old->panel close];
+    [closed addObject:old];
+  }
   DetailPanel *a = [[DetailPanel alloc] initFor:p records:r listening:l note:note daemon:d];
   panels[key] = a;
   [a->panel makeKeyAndOrderFront:nil];
@@ -205,10 +211,7 @@ static NSMutableDictionary *panels; /* app -> its DetailPanel */
 
 - (void)windowWillClose:(NSNotification *)n
 {
-  if (panels[app] != self)
-    return;
-  [[NSRunLoop currentRunLoop] performSelector:@selector(removeObjectForKey:) target:panels argument:app
-                                        order:0 modes:@[ NSDefaultRunLoopMode ]];
+  [panel makeFirstResponder:nil];
 }
 
 @end

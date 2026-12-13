@@ -242,6 +242,10 @@ static BOOL Run(NSString *program, NSArray *args)
 @end
 
 static NSMutableDictionary *panels; /* app -> its AskPanel */
+/* Panels closed and replaced: kept, never freed. A closed window's views
+ * may still be pointed at (the input method's client, the window server),
+ * and freeing them crashed the app once the answer was kept. */
+static NSMutableArray *closed;
 
 @implementation AskPanel {
   NSPanel *panel;
@@ -303,7 +307,14 @@ static NSButton *Button(NSView *parent, NSRect r, NSString *title, id target, SE
   if (!panels)
     panels = [NSMutableDictionary dictionary];
   NSString *key = Str(program[@"app"]) ?: [Words name:program];
+  if (!closed)
+    closed = [NSMutableArray array];
   AskPanel *a = panels[key];
+  if (a && ![a->panel isVisible]) {
+    /* Asked again: a new question, from what is known now. */
+    [closed addObject:a];
+    a = nil;
+  }
   if (!a) {
     a = [[AskPanel alloc] initFor:program records:records listening:listening daemon:daemon];
     panels[key] = a;
@@ -445,10 +456,8 @@ static NSButton *Button(NSView *parent, NSRect r, NSString *title, id target, SE
 
 - (void)windowWillClose:(NSNotification *)n
 {
-  /* Gone once its window is (after this call: it is still running). */
-  NSString *key = app;
-  [[NSRunLoop currentRunLoop] performSelector:@selector(removeObjectForKey:) target:panels argument:key
-                                        order:0 modes:@[ NSDefaultRunLoopMode ]];
+  /* The text views let go of the keyboard (and the input method). */
+  [panel makeFirstResponder:nil];
 }
 
 @end
