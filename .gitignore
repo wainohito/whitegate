@@ -9,3 +9,11 @@ debian/*.substvars
 debian/*.debhelper
 obj-*/
 .DS_Store
+# NextBSD 版と GNUstep 版の生成物
+bsd/obj/
+bsd/whitegated
+bsd/whitegatectl
+bsd/t_sock
+gnustep/**/obj/
+gnustep/*.app/
+gnustep/**/*.gsmenuextra/
