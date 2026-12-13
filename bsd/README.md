@@ -19,12 +19,12 @@ manages who may connect from outside (pf); it does not stop connections out
 
 ## インストール（Installing）
 
-[リリース](https://github.com/wainohito/whitegate/releases) から `whitegate-<版>.pkg` を
+[リリース](https://github.com/wainohito/whitegate/releases) から `whitegate-<版>-gershwin.pkg` を
 ダウンロードして、端末で入れます（Olaireky も使うときは、Olaireky のリリースの
-`olaireky-<版>-nextbsd.pkg` も）。
+`olaireky-<版>-gershwin.pkg` も）。
 
-    sudo pkg add whitegate-0.3.0.pkg
-    sudo pkg add olaireky-0.1.2-nextbsd.pkg
+    sudo pkg add whitegate-0.3.0-gershwin.pkg
+    sudo pkg add olaireky-0.1.2-gershwin.pkg
 
 - WhiteGate.app と Olaireky.app は /Local/Applications に入ります。メニューバーの WhiteGate は、
   ログインし直すと出ます。

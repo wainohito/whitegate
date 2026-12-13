@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the NextBSD (Gershwin) package of WhiteGate Lite:
-# whitegate-VERSION.pkg, with whitegated, whitegatectl, WhiteGate.app and
+# whitegate-VERSION-gershwin.pkg, with whitegated, whitegatectl, WhiteGate.app and
 # its menu bar item.
 #
 #   sh bsd/package.sh [output directory]      (on NextBSD, from the repository)
@@ -152,4 +152,5 @@ mkdir -p "$OUT"
 # package's: pkg is not to look for them.
 pkg -o SHLIB_REQUIRE_IGNORE_GLOB='libgnustep-*,libobjc.so*,libBlocksRuntime.so*' \
   create -M $WORK/+MANIFEST -r $STAGE -p $WORK/plist -o "$OUT"
-echo "$OUT/whitegate-$VERSION.pkg"
+mv "$OUT/whitegate-$VERSION.pkg" "$OUT/whitegate-$VERSION-gershwin.pkg"
+echo "$OUT/whitegate-$VERSION-gershwin.pkg"
