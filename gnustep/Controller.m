@@ -295,7 +295,11 @@ static NSArray *Programs(NSArray *log)
   /* One row a program: who may connect is chosen per program (what pf
    * is given are its ports, whichever they are now). Its ports and
    * addresses are in the list under it, for the chosen program. */
-  listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 186, lw, lh - 222)
+  /* The two lists in a split view: the divider between them moves. */
+  NSSplitView *split = [[NSSplitView alloc] initWithFrame:NSMakeRect(0, 68, lw, lh - 104)];
+  [split setVertical:NO];
+  [split setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+  listening = [[ListPane alloc] initWithFrame:NSMakeRect(0, 0, lw, lh - 222)
                                       columns:@[ @[ @"icon", @"", @22 ], @[ @"name", T(@"Program", @"プログラム"), @200 ],
                                                  @[ @"port", T(@"Ports", @"ポート"), @260 ],
                                                  @[ @"reach", T(@"Who can reach it", @"届く範囲"), @260 ],
@@ -306,14 +310,16 @@ static NSArray *Programs(NSArray *log)
   [listening setTarget:self];
   [listening setAction:@selector(programChosen:)];
   [listening setChoiceAction:@selector(chooseAccept:)];
-  [lv addSubview:[listening view]];
-  waitsOn = [[ListPane alloc] initWithFrame:NSMakeRect(0, 68, lw, 112)
+  [split addSubview:[listening view]];
+  waitsOn = [[ListPane alloc] initWithFrame:NSMakeRect(0, 0, lw, 112)
                                     columns:@[ @[ @"port", T(@"Port", @"ポート"), @220 ],
                                                @[ @"local", T(@"Waiting on", @"待っているアドレス"), @260 ],
                                                @[ @"reach", T(@"Who can reach it", @"届く範囲"), @360 ] ]
                                    autosave:@"WGWaitsOn"];
-  [[waitsOn view] setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
-  [lv addSubview:[waitsOn view]];
+  [split addSubview:[waitsOn view]];
+  [split adjustSubviews];
+  [split setAutosaveName:@"WGListeningSplit"];
+  [lv addSubview:split];
   said = Label(NSMakeRect(0, 44, lw, 20), @"");
   [said setTextColor:[NSColor redColor]];
   [said setAutoresizingMask:NSViewWidthSizable | NSViewMaxYMargin];
