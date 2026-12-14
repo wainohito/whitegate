@@ -38,6 +38,22 @@ NextBSD の pkg は、NextBSD のものでないパッケージを /usr/local �
 中身は /usr/local（`libexec/whitegate`、`share/whitegate`、`share/olaireky`）にあり、
 /Local にはそのリンクと launchd の設定を置きます。
 
+### Build から入れる（From Build's catalog）
+
+Gershwin の Build（Build.app）のカタログで WhiteGate を選ぶと、ソースからビルドして入れます
+（Olaireky も同じくカタログから）。管理者のパスワードを聞かれます。
+
+- WhiteGate.app は /System/Applications に、メニューバーの WhiteGate は
+  /System/Library/MenuExtras に入ります。whitegated と記録は、パッケージと同じく
+  /Local/Library/WhiteGate にあります。
+- パッケージと違い、外からの受け付けの管理は自動では始めません。WhiteGate の
+  「外からの受け付け」タブの「管理する…」で始めます。
+- パッケージで入れてあるときは、入れずに止まります。先に `sudo pkg delete whitegate` で外します。
+
+Build runs the repository's top `GNUmakefile`, which builds and installs all
+of it (`gmake && sudo -E gmake install`, or `sudo -E gmake uninstall`); off
+NextBSD it builds only the window and the menu extra.
+
 The package needs glib, json-glib, libpsl and sqlite3, which Gershwin has.
 `sh bsd/package.sh` (and Olaireky's `sh gnustep/package-nextbsd.sh`) builds it.
 
@@ -52,8 +68,8 @@ base system.
     cd ../gnustep && gmake && sudo -E gmake install GNUSTEP_INSTALLATION_DOMAIN=LOCAL
     cd menuextra && gmake && sudo -E gmake install  # /Local/Library/MenuExtras
 
-`gmake install` also puts the D-Bus policy in /usr/local/etc/dbus-1/system.d;
-the system bus reads it on its next start (or `kill -HUP` it).
+`gmake install` also puts the D-Bus policy in /usr/local/etc/dbus-1/system.d,
+and tells the system bus to read it again.
 
 Checks: `sudo ./t_sock` (in bsd/) lists the TCP sockets with their programs;
 `gnustep/menuextra/test` loads the menu extra outside Menu.

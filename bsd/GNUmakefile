@@ -48,6 +48,8 @@ install: all
 	install -m 644 ../data/org.whitegate.Daemon1.conf $(DBUSCONF)/org.whitegate.Daemon1.conf
 	sed "s|@LIBEXEC@|$(LIBEXEC)|g" org.whitegate.daemon.plist.in > $(DAEMONS)/org.whitegate.daemon.plist
 	chmod 644 $(DAEMONS)/org.whitegate.daemon.plist
+	# The system bus reads the new policy (who may call whitegated).
+	-pkill -HUP -f 'dbus-daemon --system'
 	-launchctl unload $(DAEMONS)/org.whitegate.daemon.plist 2>/dev/null
 	launchctl load $(DAEMONS)/org.whitegate.daemon.plist
 
