@@ -12,6 +12,7 @@
 
 #include "agent.h"
 #include "client.h"
+#include "combokeys.h"
 #include "mainwindow.h"
 #include "words.h"
 
@@ -30,6 +31,8 @@ int main(int argc, char **argv) {
 	QGuiApplication::setDesktopFileName("whitegate");
 	/* Its own shield; the theme's while it isn't installed. */
 	QApplication::setWindowIcon(QIcon::fromTheme("whitegate", QIcon::fromTheme("security-high")));
+	ComboKeys comboKeys;
+	app.installEventFilter(&comboKeys);
 	QCommandLineParser parser;
 	parser.addHelpOption();
 	parser.addVersionOption();

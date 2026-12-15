@@ -7,6 +7,7 @@ executable('whitegate', moc,
   'main.cpp', 'client.cpp', 'words.cpp', 'logpage.cpp', 'nowpage.cpp',
   'listenpage.cpp', 'aidialog.cpp', 'detaildialog.cpp', 'mainwindow.cpp',
   'blockedpage.cpp', 'rulespage.cpp', 'agent.cpp', 'adblockpage.cpp',
+  'combokeys.cpp',
   dependencies: qt6_dep,
   install: true)
 
