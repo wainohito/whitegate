@@ -1,3 +1,16 @@
+whitegate (0.3.1) trixie; urgency=medium
+
+  * 画面：閉じたポップアップメニュー（動作モード、通信の許可、外からの
+    受け付け）は、矢印キー・文字・マウスのホイールで値を変えない。Qt の
+    ポップアップメニューは、閉じたまま焦点があると矢印キーや文字で、
+    ポインタが上にあるとホイールで選んだことになり、選ぶとすぐ効くので
+    思わぬ操作で設定が変わっていた。矢印キーではメニューを開き、文字では
+    何もせず、ホイールはメニューのある一覧のスクロールに回す。
+  * whitegated・コマンド・Mac 版・RenkuOS 版は 0.3.0 と同じ（Mac 版は
+    版の番号だけ）。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Tue, 15 Dec 2026 21:32:01 +0900
+
 whitegate (0.3.0) trixie; urgency=medium
 
   * 通信量の記録（Olaireky のため）。whitegated が、プログラムごと・通信先
