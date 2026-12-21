@@ -55,6 +55,8 @@ test('sockdiag', executable('test-sockdiag', 'tests/test_sockdiag.c', 'daemon/so
   dependencies: [glib, json_glib, mnl], build_by_default: false))
 test('traffic', executable('test-traffic', 'tests/test_traffic.c',
   link_with: wg_core, dependencies: [glib, gio, json_glib, sqlite], build_by_default: false))
+test('appinfo', executable('test-appinfo', 'tests/test_appinfo.c',
+  link_with: wg_core, dependencies: [glib, gio, json_glib], build_by_default: false))
 test('addr', executable('test-addr', 'tests/test_addr.c', 'daemon/addr.c',
   dependencies: [glib, json_glib], build_by_default: false))
 

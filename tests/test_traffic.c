@@ -2,6 +2,7 @@
 #include "../daemon/wg.h"
 
 #include <assert.h>
+#include <glib/gstdio.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -90,6 +91,28 @@ int main(void) {
 	puts("ok: wrong questions refused, everything forgotten");
 
 	assert(wg_traffic_day_start(now) <= now && now - wg_traffic_day_start(now) < 86400 + 3600);
+	wg_traffic_close();
+	assert(!wg_traffic_ready());
+
+	/* On disk: closing writes what is pending and leaves no -wal behind. */
+	char *dir = g_dir_make_tmp("wg-traffic-XXXXXX", NULL);
+	char *path = g_build_filename(dir, "traffic.sqlite", NULL);
+	char *wal = g_strconcat(path, "-wal", NULL);
+	assert(wg_traffic_init(path));
+	wg_traffic_add(now - 5, firefox, &deb, 1234, 56, true); /* pending, not flushed */
+	wg_traffic_close();
+	assert(!g_file_test(wal, G_FILE_TEST_EXISTS));
+	assert(wg_traffic_init(path));
+	t = parse(wg_traffic_totals("{\"since\":-600}", 0, true, &error), p);
+	assert(json_object_get_int_member(t, "rx") == 1234);
+	wg_traffic_close();
+	puts("ok: closed with nothing left in -wal, nothing lost");
+	g_unlink(path);
+	g_rmdir(dir);
+	g_free(wal);
+	g_free(path);
+	g_free(dir);
+
 	g_object_unref(p);
 	wg_proc_free(firefox);
 	wg_proc_free(other);

@@ -1,17 +1,48 @@
 /* What to call a program: its desktop file's name and icon, and the Debian
- * package it came in. Both are looked up once per program and kept. */
+ * package it came in. Both are looked up once per program and kept.
+ *
+ * The package and a service's description are also kept on disk
+ * (appinfo.json in the state directory): "dpkg-query -S" reads every
+ * package's file list, seconds on a slow disk, and the first connections
+ * after boot would otherwise pay for it again each time. A package is
+ * taken from there only while the program file has the same time and size. */
 #include "wg.h"
 
 #include <string.h>
+#include <sys/stat.h>
 
 typedef struct {
 	char *desktop, *name, *name_ja, *icon;
 	bool browser;
 } Desktop;
 
+typedef struct {
+	char *package; /* "" for none */
+	gint64 mtime, size; /* of the program file when looked up; -1 if missing */
+	bool keep; /* a real answer of dpkg-query: kept on disk too */
+} Package;
+
 static GHashTable *by_exec;   /* program base name -> Desktop */
-static GHashTable *packages;  /* path -> package ("" for none) */
+static GHashTable *packages;  /* path -> Package */
 static GHashTable *unit_names; /* unit -> Description */
+static char *cache_path;
+static bool cache_dirty;
+
+static void package_free(gpointer p) {
+	Package *k = p;
+	g_free(k->package);
+	g_free(k);
+}
+
+static void file_stamp(const char *path, gint64 *mtime, gint64 *size) {
+	struct stat st;
+	if (stat(path, &st) == 0) {
+		*mtime = (gint64)st.st_mtime;
+		*size = (gint64)st.st_size;
+	} else {
+		*mtime = *size = -1;
+	}
+}
 
 static void desktop_free(gpointer p) {
 	Desktop *d = p;
@@ -81,27 +112,127 @@ static void index_dir(const char *dir) {
 	g_dir_close(d);
 }
 
-void wg_appinfo_init(void) {
+static void cache_load(void) {
+	JsonParser *parser = json_parser_new();
+	if (!json_parser_load_from_file(parser, cache_path, NULL)) {
+		g_object_unref(parser);
+		return;
+	}
+	JsonNode *root = json_parser_get_root(parser);
+	JsonObject *o = root && JSON_NODE_HOLDS_OBJECT(root) ? json_node_get_object(root) : NULL;
+	JsonObject *pk = o && json_object_has_member(o, "packages") ?
+		json_object_get_object_member(o, "packages") : NULL;
+	GList *names = pk ? json_object_get_members(pk) : NULL;
+	for (GList *l = names; l; l = l->next) {
+		JsonObject *e = json_object_get_object_member(pk, l->data);
+		const char *name = e ? json_object_get_string_member_with_default(e, "package", NULL) : NULL;
+		if (!name) {
+			continue;
+		}
+		Package *k = g_new0(Package, 1);
+		k->package = g_strdup(name);
+		k->mtime = json_object_get_int_member_with_default(e, "mtime", -2);
+		k->size = json_object_get_int_member_with_default(e, "size", -2);
+		k->keep = true;
+		g_hash_table_replace(packages, g_strdup(l->data), k);
+	}
+	g_list_free(names);
+	JsonObject *un = o && json_object_has_member(o, "units") ?
+		json_object_get_object_member(o, "units") : NULL;
+	names = un ? json_object_get_members(un) : NULL;
+	for (GList *l = names; l; l = l->next) {
+		const char *desc = json_object_get_string_member_with_default(un, l->data, NULL);
+		if (desc && *desc) {
+			g_hash_table_replace(unit_names, g_strdup(l->data), g_strdup(desc));
+		}
+	}
+	g_list_free(names);
+	g_object_unref(parser);
+}
+
+void wg_appinfo_init(const char *state) {
 	by_exec = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, desktop_free);
-	packages = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	packages = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, package_free);
 	unit_names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	g_free(cache_path);
+	cache_path = state ? g_build_filename(state, "appinfo.json", NULL) : NULL;
+	cache_dirty = false;
+	if (cache_path) {
+		cache_load();
+	}
 	index_dir("/usr/local/share/applications");
 	index_dir("/usr/share/applications");
 	index_dir("/var/lib/flatpak/exports/share/applications");
 }
 
-/* dpkg -S, once per path. */
+void wg_appinfo_save(void) {
+	if (!cache_path || !cache_dirty) {
+		return;
+	}
+	JsonBuilder *b = json_builder_new();
+	json_builder_begin_object(b);
+	json_builder_set_member_name(b, "packages");
+	json_builder_begin_object(b);
+	GHashTableIter it;
+	gpointer key, value;
+	g_hash_table_iter_init(&it, packages);
+	while (g_hash_table_iter_next(&it, &key, &value)) {
+		const Package *k = value;
+		if (!k->keep) {
+			continue;
+		}
+		json_builder_set_member_name(b, key);
+		json_builder_begin_object(b);
+		json_builder_set_member_name(b, "package");
+		json_builder_add_string_value(b, k->package);
+		json_builder_set_member_name(b, "mtime");
+		json_builder_add_int_value(b, k->mtime);
+		json_builder_set_member_name(b, "size");
+		json_builder_add_int_value(b, k->size);
+		json_builder_end_object(b);
+	}
+	json_builder_end_object(b);
+	json_builder_set_member_name(b, "units");
+	json_builder_begin_object(b);
+	g_hash_table_iter_init(&it, unit_names);
+	while (g_hash_table_iter_next(&it, &key, &value)) {
+		if (*(const char *)value) {
+			json_builder_set_member_name(b, key);
+			json_builder_add_string_value(b, value);
+		}
+	}
+	json_builder_end_object(b);
+	json_builder_end_object(b);
+	char *s = wg_json_finish(b);
+	GError *err = NULL;
+	if (g_file_set_contents_full(cache_path, s, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, &err)) {
+		cache_dirty = false;
+	} else {
+		g_warning("could not save %s: %s", cache_path, err->message);
+		g_error_free(err);
+	}
+	g_free(s);
+}
+
+/* dpkg -S, once per path (and again when the file changes). */
 static char *package_of(const char *path) {
-	const char *known = g_hash_table_lookup(packages, path);
-	if (known) {
-		return *known ? g_strdup(known) : NULL;
+	gint64 mtime, size;
+	file_stamp(path, &mtime, &size);
+	const Package *known = g_hash_table_lookup(packages, path);
+	if (known && known->mtime == mtime && known->size == size) {
+		return *known->package ? g_strdup(known->package) : NULL;
 	}
 	char *out = NULL;
 	int status = 1;
 	const char *argv[] = { "dpkg-query", "-S", path, NULL };
 	char *pkg = NULL;
+	/* Not "not from a package" when dpkg-query could not even be run. */
+	bool answered = false;
 	if (g_spawn_sync(NULL, (char **)argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
-			NULL, NULL, &out, NULL, &status, NULL) && status == 0 && out) {
+			NULL, NULL, &out, NULL, &status, NULL)) {
+		answered = true;
+	}
+	if (answered && status == 0 && out) {
 		char *colon = strstr(out, ": ");
 		if (colon) {
 			*colon = 0;
@@ -117,11 +248,20 @@ static char *package_of(const char *path) {
 		}
 	}
 	g_free(out);
-	g_hash_table_insert(packages, g_strdup(path), g_strdup(pkg ? pkg : ""));
+	Package *k = g_new0(Package, 1);
+	k->package = g_strdup(pkg ? pkg : "");
+	/* Kept for this run either way; on disk only a real answer. */
+	k->mtime = mtime;
+	k->size = size;
+	k->keep = answered;
+	g_hash_table_replace(packages, g_strdup(path), k);
+	if (answered) {
+		cache_dirty = true;
+	}
 	return pkg;
 }
 
-/* systemctl show -p Description, once per unit. */
+/* systemctl show -p Description, once per unit (kept on disk too). */
 static char *unit_description(const char *unit) {
 	const char *known = g_hash_table_lookup(unit_names, unit);
 	if (known) {
@@ -140,6 +280,9 @@ static char *unit_description(const char *unit) {
 	}
 	g_free(out);
 	g_hash_table_insert(unit_names, g_strdup(unit), g_strdup(desc ? desc : ""));
+	if (desc) {
+		cache_dirty = true; /* an empty answer is asked again next run */
+	}
 	return desc;
 }
 

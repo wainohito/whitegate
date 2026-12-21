@@ -76,8 +76,9 @@ void wg_proc_to_json(const WgProc *p, JsonBuilder *b);
 
 #ifndef __HAIKU__
 /* appinfo.c */
-void wg_appinfo_init(void);
+void wg_appinfo_init(const char *state); /* NULL: nothing kept on disk */
 void wg_appinfo_fill(WgProc *p);
+void wg_appinfo_save(void);
 #endif
 
 /* store.c: what was seen, by program, direction and other end. */
@@ -107,6 +108,7 @@ bool wg_traffic_flush(void);
 void wg_traffic_clear(void);
 void wg_traffic_usage(gint64 t, double cpu, gint64 memory, gint64 flows);
 bool wg_traffic_ready(void);
+void wg_traffic_close(void);
 /* args: a JSON object (see dbus.c); admin: may see every user's programs,
  * else only uid's. NULL with *error set when args are wrong. */
 char *wg_traffic_totals(const char *args, uid_t uid, bool admin, char **error);

@@ -150,6 +150,7 @@ static gboolean on_tick(gpointer data) {
 static gboolean on_save(gpointer data) {
 	wg_store_save();
 	wg_adblock_save();
+	wg_appinfo_save();
 	return G_SOURCE_CONTINUE;
 }
 
@@ -165,7 +166,7 @@ int main(int argc, char **argv) {
 	}
 	g_mkdir_with_parents(state, 0700);
 	wg_dns_init();
-	wg_appinfo_init();
+	wg_appinfo_init(state);
 	wg_store_init(state);
 	wg_rules_init(state);
 	wg_adblock_init(state);
@@ -191,8 +192,10 @@ int main(int argc, char **argv) {
 	g_message("WhiteGate %s: %s mode", WG_VERSION, wg_rules_mode());
 	g_main_loop_run(loop);
 	wg_ct_stop();
+	wg_traffic_close();
 	wg_nft_remove();
 	wg_store_save();
 	wg_adblock_save();
+	wg_appinfo_save();
 	return 0;
 }

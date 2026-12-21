@@ -113,6 +113,19 @@ bool wg_traffic_ready(void) {
 	return db != NULL;
 }
 
+/* At the end: what is still counted is written, the log of changes (-wal)
+ * folded into the database and emptied, so the next start has nothing to
+ * read back first. */
+void wg_traffic_close(void) {
+	if (!db) {
+		return;
+	}
+	wg_traffic_flush();
+	exec("PRAGMA wal_checkpoint(TRUNCATE);");
+	sqlite3_close(db);
+	db = NULL;
+}
+
 gint64 wg_traffic_day_start(gint64 t) {
 	GDateTime *d = g_date_time_new_from_unix_local(t);
 	if (!d) {
