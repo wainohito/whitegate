@@ -14,8 +14,8 @@ whitegate (0.3.2) trixie; urgency=medium
     - 通信量の記録の WAL を終了のときに片付ける。
   * whitegated が二重に動かないようにした（2 つ目は何もせずに終わる。
     2 つ目が終わるときに 1 つ目の nftables のルールを消していた）。
-  * 画面・コマンド・Mac 版・RenkuOS 版・Gershwin 版は 0.3.1 と同じ（Mac 版
-    の版の番号も 0.3.1 のまま）。
+  * 画面・コマンド・RenkuOS 版・Gershwin 版は 0.3.1 と同じ。Mac 版は版の
+    番号だけ 0.3.2 にした。
 
  -- wainohito <340108597+wainohito@users.noreply.github.com>  Mon, 21 Dec 2026 20:30:00 +0900
 
