@@ -619,11 +619,25 @@ static void on_lost(GDBusConnection *c, const char *name, gpointer data) {
 	g_main_loop_quit(data);
 }
 
+/* The bus is joined and the object registered here, before the main loop
+ * runs: the name is asked for at once, and systemd (Type=dbus) starts the
+ * network as soon as dbus-daemon gives it, not after whatever the main
+ * loop does first. */
 void wg_dbus_init(GMainLoop *loop) {
 	started = g_get_real_time() / G_USEC_PER_SEC;
 	info = g_dbus_node_info_new_for_xml(XML, NULL);
-	g_bus_own_name(G_BUS_TYPE_SYSTEM, "org.whitegate.Daemon1", G_BUS_NAME_OWNER_FLAGS_NONE,
-		on_bus, NULL, on_lost, loop, NULL);
+	GError *err = NULL;
+	GDBusConnection *c = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &err);
+	if (!c) {
+		g_warning("D-Bus: %s", err->message);
+		g_error_free(err);
+		g_bus_own_name(G_BUS_TYPE_SYSTEM, "org.whitegate.Daemon1", G_BUS_NAME_OWNER_FLAGS_NONE,
+			on_bus, NULL, on_lost, loop, NULL);
+		return;
+	}
+	on_bus(c, NULL, NULL);
+	g_bus_own_name_on_connection(c, "org.whitegate.Daemon1", G_BUS_NAME_OWNER_FLAGS_NONE,
+		NULL, on_lost, loop, NULL);
 }
 
 void wg_dbus_ask(const char *json) {

@@ -2,10 +2,10 @@
  * (by name where known) and port, with how often and when. Kept in memory
  * and saved as JSON in the state directory.
  *
- * Read once the main loop runs, not before: whitegated then owns its bus
- * name (and systemd lets the network start) without waiting for it (some
- * 200 KB of JSON, 0.15 s on a VAIO P). Anything that needs the records
- * reads them first if that has not happened yet. */
+ * Read when the main loop has nothing else to do, not at start: some 200 KB
+ * of JSON, 0.15 s on a VAIO P, while the network waits for whitegated.
+ * Anything that needs the records reads them first if that has not
+ * happened yet. */
 #include "wg.h"
 
 #include <arpa/inet.h>
@@ -105,8 +105,7 @@ void wg_store_init(const char *dir) {
 	recs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, rec_free);
 	path = g_build_filename(dir, "log.json", NULL);
 	loaded = false;
-	/* first thing in the main loop, before the packets waiting */
-	g_idle_add_full(G_PRIORITY_HIGH, load_idle, NULL, NULL);
+	g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, load_idle, NULL, NULL);
 }
 
 guint wg_store_generation(void) {
