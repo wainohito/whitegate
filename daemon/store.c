@@ -1,6 +1,11 @@
 /* What was seen: one record per program, direction, protocol, other end
  * (by name where known) and port, with how often and when. Kept in memory
- * and saved as JSON in the state directory. */
+ * and saved as JSON in the state directory.
+ *
+ * Read once the main loop runs, not before: whitegated then owns its bus
+ * name (and systemd lets the network start) without waiting for it (some
+ * 200 KB of JSON, 0.15 s on a VAIO P). Anything that needs the records
+ * reads them first if that has not happened yet. */
 #include "wg.h"
 
 #include <arpa/inet.h>
@@ -22,6 +27,7 @@ typedef struct {
 static GHashTable *recs; /* key -> Rec */
 static char *path;
 static guint generation;
+static bool loaded;
 static const guint MAX_RECS = 5000;
 
 static void rec_free(gpointer p) {
@@ -45,9 +51,11 @@ static gint64 num(JsonObject *o, const char *k, gint64 def) {
 	return json_object_has_member(o, k) ? json_object_get_int_member_with_default(o, k, def) : def;
 }
 
-void wg_store_init(const char *dir) {
-	recs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, rec_free);
-	path = g_build_filename(dir, "log.json", NULL);
+static void load(void) {
+	if (loaded) {
+		return;
+	}
+	loaded = true;
 	JsonParser *parser = json_parser_new();
 	if (json_parser_load_from_file(parser, path, NULL)) {
 		JsonNode *root = json_parser_get_root(parser);
@@ -88,6 +96,19 @@ void wg_store_init(const char *dir) {
 	g_object_unref(parser);
 }
 
+static gboolean load_idle(gpointer data) {
+	load();
+	return G_SOURCE_REMOVE;
+}
+
+void wg_store_init(const char *dir) {
+	recs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, rec_free);
+	path = g_build_filename(dir, "log.json", NULL);
+	loaded = false;
+	/* first thing in the main loop, before the packets waiting */
+	g_idle_add_full(G_PRIORITY_HIGH, load_idle, NULL, NULL);
+}
+
 guint wg_store_generation(void) {
 	return generation;
 }
@@ -114,6 +135,7 @@ static void trim(void) {
 }
 
 void wg_store_add(const WgProc *p, const char *dir, const WgTuple *t, const char *host, bool blocked) {
+	load();
 	const bool out = strcmp(dir, "out") == 0;
 	if (!blocked) {
 		wg_ct_note(p, dir, t, host); /* whose its bytes are (conntrack.c) */
@@ -178,6 +200,7 @@ static void add_int(JsonBuilder *b, const char *k, gint64 v) {
 }
 
 char *wg_store_json(void) {
+	load();
 	JsonBuilder *b = json_builder_new();
 	json_builder_begin_array(b);
 	GHashTableIter it;
@@ -227,12 +250,14 @@ char *wg_store_json(void) {
 }
 
 void wg_store_clear(void) {
+	load();
 	g_hash_table_remove_all(recs);
 	generation++;
 	wg_store_save();
 }
 
 void wg_store_save(void) {
+	load();
 	char *s = wg_store_json();
 	GError *err = NULL;
 	if (!g_file_set_contents_full(path, s, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, &err)) {

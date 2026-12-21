@@ -10,7 +10,6 @@
 #include "wg.h"
 
 #include <glib/gstdio.h>
-#include <libsoup/soup.h>
 #include <string.h>
 #include <time.h>
 
@@ -39,7 +38,6 @@ static char *dir, *path;
 static JsonObject *conf;          /* enabled, lists[], allow[], total, sites{} */
 static GHashTable *blocked;       /* name -> list id (interned) */
 static GHashTable *excepted;      /* name -> 1: never blocked */
-static SoupSession *session;
 static guint fetching;
 static bool again; /* asked to fetch while fetching: once more after */
 static bool dirty;
@@ -248,36 +246,39 @@ void wg_adblock_count(const char *host, const char *list, const char *program) {
 	dirty = true;
 }
 
+/* The lists are fetched by whitegate-fetch (libsoup, its TLS and HTTP/2
+ * libraries: about ten of them that whitegated would otherwise load at
+ * every start for a fetch every few days). It writes the file only when it
+ * got the whole list; on failure it says why on its standard error. */
+typedef struct {
+	char *id;
+	GSubprocess *proc;
+} Fetch;
+
 static void fetched(GObject *src, GAsyncResult *res, gpointer data) {
-	char *id = data;
+	Fetch *fe = data;
 	GError *err = NULL;
-	GBytes *bytes = soup_session_send_and_read_finish(SOUP_SESSION(src), res, &err);
-	SoupMessage *msg = soup_session_get_async_result_message(SOUP_SESSION(src), res);
-	JsonObject *l = list_by_id(id);
-	const guint status = msg ? soup_message_get_status(msg) : 0;
+	char *errout = NULL;
+	const bool done = g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, NULL, &errout, &err);
+	const bool ok = done && g_subprocess_get_if_exited(fe->proc) && g_subprocess_get_exit_status(fe->proc) == 0;
+	JsonObject *l = list_by_id(fe->id);
 	if (l) {
-		if (bytes && status == 200 && g_bytes_get_size(bytes) > 0) {
-			char *f = list_file(id);
-			gsize n = 0;
-			const char *d = g_bytes_get_data(bytes, &n);
-			if (g_file_set_contents(f, d, n, &err)) {
-				json_object_set_int_member(l, "updated", (gint64)time(NULL));
-				json_object_remove_member(l, "error");
-			}
-			g_free(f);
+		if (ok) {
+			json_object_set_int_member(l, "updated", (gint64)time(NULL));
+			json_object_remove_member(l, "error");
 		} else {
-			char *why = err ? g_strdup(err->message) : g_strdup_printf("HTTP %u", status);
+			char *why = g_strdup(err ? err->message : errout && *errout ? g_strstrip(errout) : "failed");
 			json_object_set_string_member(l, "error", why);
-			g_warning("filter list %s: %s", id, why);
+			g_warning("filter list %s: %s", fe->id, why);
 			g_free(why);
 		}
 		dirty = true;
 	}
 	g_clear_error(&err);
-	if (bytes) {
-		g_bytes_unref(bytes);
-	}
-	g_free(id);
+	g_free(errout);
+	g_object_unref(fe->proc);
+	g_free(fe->id);
+	g_free(fe);
 	if (--fetching == 0) {
 		rebuild();
 		wg_adblock_save();
@@ -298,9 +299,6 @@ void wg_adblock_update(bool all) {
 		again = true;
 		return;
 	}
-	if (!session) {
-		session = soup_session_new_with_options("user-agent", "WhiteGate/" WG_VERSION, "timeout", 60, NULL);
-	}
 	const gint64 now = (gint64)time(NULL);
 	JsonArray *lists = arr(conf, "lists");
 	for (guint i = 0; i < json_array_get_length(lists); i++) {
@@ -314,14 +312,26 @@ void wg_adblock_update(bool all) {
 		if (!json_object_get_boolean_member_with_default(l, "enabled", FALSE) || (!all && have && !old)) {
 			continue;
 		}
-		SoupMessage *msg = soup_message_new("GET", url);
-		if (!msg) {
+		if (!g_str_has_prefix(url, "https://") && !g_str_has_prefix(url, "http://")) {
 			json_object_set_string_member(l, "error", "Not a web address.");
 			continue;
 		}
+		char *file = list_file(id);
+		const char *argv[] = { WG_FETCH, url, file, NULL };
+		GError *err = NULL;
+		GSubprocess *p = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_STDOUT_SILENCE |
+			G_SUBPROCESS_FLAGS_STDERR_PIPE, &err);
+		g_free(file);
+		if (!p) {
+			json_object_set_string_member(l, "error", err->message);
+			g_error_free(err);
+			continue;
+		}
+		Fetch *fe = g_new0(Fetch, 1);
+		fe->id = g_strdup(id);
+		fe->proc = p;
 		fetching++;
-		soup_session_send_and_read_async(session, msg, G_PRIORITY_LOW, NULL, fetched, g_strdup(id));
-		g_object_unref(msg);
+		g_subprocess_communicate_utf8_async(p, NULL, NULL, fetched, fe);
 	}
 	if (fetching) {
 		json_object_set_boolean_member(conf, "updating", TRUE);

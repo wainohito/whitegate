@@ -5,11 +5,13 @@
 #include "wg.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <glib-unix.h>
 #include <libnetfilter_log/libnetfilter_log.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -159,12 +161,33 @@ static gboolean on_quit(gpointer data) {
 	return G_SOURCE_REMOVE;
 }
 
+static bool single_instance(const char *state) {
+	char *lock = g_build_filename(state, "whitegated.lock", NULL);
+	const int fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	g_free(lock);
+	if (fd < 0) {
+		g_warning("lock: %s", g_strerror(errno));
+		return false;
+	}
+	if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+		g_printerr("whitegated is already running.\n");
+		close(fd);
+		return false;
+	}
+	return true; /* fd kept open: the lock lasts as long as the process */
+}
+
 int main(int argc, char **argv) {
 	const char *state = g_getenv("STATE_DIRECTORY");
 	if (!state) {
 		state = "/var/lib/whitegate";
 	}
 	g_mkdir_with_parents(state, 0700);
+	/* One whitegated at a time: a second one would find the queues taken
+	 * and, going, delete the table of the one running. */
+	if (!single_instance(state)) {
+		return 1;
+	}
 	wg_dns_init();
 	wg_appinfo_init(state);
 	wg_store_init(state);

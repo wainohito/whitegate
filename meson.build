@@ -16,22 +16,28 @@ nfqueue = dependency('libnetfilter_queue')
 psl = dependency('libpsl')
 soup = dependency('libsoup-3.0')
 conntrack = dependency('libnetfilter_conntrack')
+nftables = dependency('libnftables')
 sqlite = dependency('sqlite3')
 
 libexecdir = get_option('prefix') / get_option('libexecdir') / 'whitegate'
 defaultsdir = get_option('prefix') / get_option('datadir') / 'whitegate' / 'defaults.d'
 add_project_arguments('-DWG_DEFAULTS_DIR="' + defaultsdir + '"', language: ['c', 'cpp'])
+add_project_arguments('-DWG_FETCH="' + libexecdir / 'whitegate-fetch' + '"', language: ['c', 'cpp'])
 
 wg_core = static_library('wgcore',
   'daemon/addr.c', 'daemon/dns.c', 'daemon/sockdiag.c', 'daemon/proc.c',
   'daemon/appinfo.c', 'daemon/store.c', 'daemon/nft.c', 'daemon/dbus.c',
   'daemon/attrib.c', 'daemon/rules.c', 'daemon/queue.c', 'daemon/site.c',
   'daemon/adblock.c', 'daemon/traffic.c', 'daemon/conntrack.c',
-  dependencies: [glib, gio, gio_unix, json_glib, mnl, nfqueue, psl, soup, conntrack, sqlite])
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nfqueue, psl, conntrack, sqlite, nftables])
 
 executable('whitegated', 'daemon/main.c',
   link_with: wg_core,
-  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog, nfqueue, psl, soup, conntrack, sqlite],
+  dependencies: [glib, gio, gio_unix, json_glib, mnl, nflog, nfqueue, psl, conntrack, sqlite, nftables],
+  install: true, install_dir: libexecdir)
+
+executable('whitegate-fetch', 'daemon/fetch.c',
+  dependencies: [glib, soup],
   install: true, install_dir: libexecdir)
 
 executable('whitegatectl', 'cli/whitegatectl.c',

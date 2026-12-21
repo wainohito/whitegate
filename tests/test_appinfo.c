@@ -1,5 +1,6 @@
 /* appinfo.c: the package and a service's description kept on disk, and
- * taken from there only while the program file is unchanged. */
+ * taken from there only while the program file is unchanged; the desktop
+ * files' names, while their directories are. */
 #include "../daemon/wg.h"
 
 #include <assert.h>
@@ -79,6 +80,38 @@ int main(void) {
 	assert(p->package && strcmp(p->package, "seeded-pkg") == 0);
 	wg_proc_free(p);
 
+	/* The desktop files' names: kept too, and taken from the file while
+	 * their directories are unchanged (an edited name shows it is). */
+	parser = json_parser_new();
+	o = load(cache, parser);
+	JsonObject *dk = json_object_get_object_member(o, "desktops");
+	assert(dk && json_object_get_array_member(dk, "dirs"));
+	JsonObject *progs = json_object_get_object_member(dk, "programs");
+	JsonObject *seeded = json_object_new();
+	json_object_set_string_member(seeded, "name", "Cached name");
+	json_object_set_object_member(progs, "wg-seeded-program", seeded);
+	JsonGenerator *g = json_generator_new();
+	JsonNode *root = json_parser_get_root(parser);
+	json_generator_set_root(g, root);
+	assert(json_generator_to_file(g, cache, NULL));
+	wg_appinfo_init(dir);
+	p = proc("/nonexistent/wg-seeded-program", NULL);
+	wg_appinfo_fill(p);
+	assert(p->name && strcmp(p->name, "Cached name") == 0);
+	wg_proc_free(p);
+
+	/* A directory changed: read again from the desktop files. */
+	JsonArray *dirs = json_object_get_array_member(dk, "dirs");
+	JsonNode *n = json_array_get_element(dirs, 1);
+	json_node_set_int(n, json_node_get_int(n) - 1);
+	assert(json_generator_to_file(g, cache, NULL));
+	g_object_unref(g);
+	g_object_unref(parser);
+	wg_appinfo_init(dir);
+	p = proc("/nonexistent/wg-seeded-program", NULL);
+	wg_appinfo_fill(p);
+	assert(p->name && strcmp(p->name, "Cached name") != 0);
+	wg_proc_free(p);
 
 	g_unlink(cache);
 	g_rmdir(dir);

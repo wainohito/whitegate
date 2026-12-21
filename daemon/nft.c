@@ -21,6 +21,8 @@
 
 #include <string.h>
 
+#include <nftables/libnftables.h>
+
 #define FLUSH \
 	"table inet whitegate\n" \
 	"delete table inet whitegate\n"
@@ -63,25 +65,22 @@
 	"  }\n" \
 	"}\n"
 
+/* Run in-process with libnftables: no nft process at each start and stop
+ * (on a VAIO P, an Atom, starting it took 0.16 s cold). */
 static bool nft(const char *input) {
-	const char *argv[] = { "nft", "-f", "-", NULL };
-	GError *err = NULL;
-	GSubprocess *p = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_STDIN_PIPE |
-		G_SUBPROCESS_FLAGS_STDERR_PIPE, &err);
-	if (!p) {
-		g_warning("nft: %s", err->message);
-		g_error_free(err);
+	struct nft_ctx *ctx = nft_ctx_new(NFT_CTX_DEFAULT);
+	if (!ctx) {
+		g_warning("nft: no context");
 		return false;
 	}
-	char *errout = NULL;
-	const bool ok = g_subprocess_communicate_utf8(p, input, NULL, NULL, &errout, &err) &&
-		g_subprocess_get_if_exited(p) && g_subprocess_get_exit_status(p) == 0;
+	nft_ctx_buffer_output(ctx);
+	nft_ctx_buffer_error(ctx);
+	const bool ok = nft_run_cmd_from_buffer(ctx, input) == 0;
 	if (!ok) {
-		g_warning("nft: %s", err ? err->message : errout ? errout : "failed");
+		const char *errout = nft_ctx_get_error_buffer(ctx);
+		g_warning("nft: %s", errout && *errout ? errout : "failed");
 	}
-	g_clear_error(&err);
-	g_free(errout);
-	g_object_unref(p);
+	nft_ctx_free(ctx);
 	return ok;
 }
 

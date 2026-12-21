@@ -5,7 +5,12 @@
  * (appinfo.json in the state directory): "dpkg-query -S" reads every
  * package's file list, seconds on a slow disk, and the first connections
  * after boot would otherwise pay for it again each time. A package is
- * taken from there only while the program file has the same time and size. */
+ * taken from there only while the program file has the same time and size.
+ *
+ * So are the desktop files' names (about 0.13 s to read them all on a
+ * VAIO P at each start): read again only when one of their directories
+ * changed (time of the directory: a file added, removed, or replaced as
+ * dpkg does). */
 #include "wg.h"
 
 #include <string.h>
@@ -27,6 +32,13 @@ static GHashTable *packages;  /* path -> Package */
 static GHashTable *unit_names; /* unit -> Description */
 static char *cache_path;
 static bool cache_dirty;
+static const char *const DESKTOP_DIRS[] = {
+	"/usr/local/share/applications",
+	"/usr/share/applications",
+	"/var/lib/flatpak/exports/share/applications",
+};
+static gint64 dir_stamps[G_N_ELEMENTS(DESKTOP_DIRS)]; /* time of each, -1 if missing */
+static bool desktops_cached; /* by_exec came from appinfo.json, still right */
 
 static void package_free(gpointer p) {
 	Package *k = p;
@@ -147,7 +159,41 @@ static void cache_load(void) {
 		}
 	}
 	g_list_free(names);
+	/* The desktop files' names, if none of their directories changed */
+	JsonObject *dk = o && json_object_has_member(o, "desktops") ?
+		json_object_get_object_member(o, "desktops") : NULL;
+	JsonArray *st = dk && json_object_has_member(dk, "dirs") ?
+		json_object_get_array_member(dk, "dirs") : NULL;
+	JsonObject *pr = dk && json_object_has_member(dk, "programs") ?
+		json_object_get_object_member(dk, "programs") : NULL;
+	bool same = st && pr && json_array_get_length(st) == G_N_ELEMENTS(DESKTOP_DIRS);
+	for (guint i = 0; same && i < G_N_ELEMENTS(DESKTOP_DIRS); i++) {
+		same = json_array_get_int_element(st, i) == dir_stamps[i];
+	}
+	names = same ? json_object_get_members(pr) : NULL;
+	for (GList *l = names; l; l = l->next) {
+		JsonObject *e = json_object_get_object_member(pr, l->data);
+		if (!e) {
+			continue;
+		}
+		Desktop *d = g_new0(Desktop, 1);
+		d->desktop = g_strdup(json_object_get_string_member_with_default(e, "desktop", NULL));
+		d->name = g_strdup(json_object_get_string_member_with_default(e, "name", NULL));
+		d->name_ja = g_strdup(json_object_get_string_member_with_default(e, "name_ja", NULL));
+		d->icon = g_strdup(json_object_get_string_member_with_default(e, "icon", NULL));
+		d->browser = json_object_get_boolean_member_with_default(e, "browser", FALSE);
+		g_hash_table_replace(by_exec, g_strdup(l->data), d);
+	}
+	g_list_free(names);
+	desktops_cached = same;
 	g_object_unref(parser);
+}
+
+static void add_opt_str(JsonBuilder *b, const char *k, const char *v) {
+	if (v) {
+		json_builder_set_member_name(b, k);
+		json_builder_add_string_value(b, v);
+	}
 }
 
 void wg_appinfo_init(const char *state) {
@@ -157,12 +203,20 @@ void wg_appinfo_init(const char *state) {
 	g_free(cache_path);
 	cache_path = state ? g_build_filename(state, "appinfo.json", NULL) : NULL;
 	cache_dirty = false;
+	desktops_cached = false;
+	for (guint i = 0; i < G_N_ELEMENTS(DESKTOP_DIRS); i++) {
+		gint64 size;
+		file_stamp(DESKTOP_DIRS[i], &dir_stamps[i], &size);
+	}
 	if (cache_path) {
 		cache_load();
 	}
-	index_dir("/usr/local/share/applications");
-	index_dir("/usr/share/applications");
-	index_dir("/var/lib/flatpak/exports/share/applications");
+	if (!desktops_cached) {
+		for (guint i = 0; i < G_N_ELEMENTS(DESKTOP_DIRS); i++) {
+			index_dir(DESKTOP_DIRS[i]);
+		}
+		cache_dirty = true; /* saved with the new names */
+	}
 }
 
 void wg_appinfo_save(void) {
@@ -201,6 +255,33 @@ void wg_appinfo_save(void) {
 			json_builder_add_string_value(b, value);
 		}
 	}
+	json_builder_end_object(b);
+	json_builder_set_member_name(b, "desktops");
+	json_builder_begin_object(b);
+	json_builder_set_member_name(b, "dirs");
+	json_builder_begin_array(b);
+	for (guint i = 0; i < G_N_ELEMENTS(DESKTOP_DIRS); i++) {
+		json_builder_add_int_value(b, dir_stamps[i]);
+	}
+	json_builder_end_array(b);
+	json_builder_set_member_name(b, "programs");
+	json_builder_begin_object(b);
+	g_hash_table_iter_init(&it, by_exec);
+	while (g_hash_table_iter_next(&it, &key, &value)) {
+		const Desktop *d = value;
+		json_builder_set_member_name(b, key);
+		json_builder_begin_object(b);
+		add_opt_str(b, "desktop", d->desktop);
+		add_opt_str(b, "name", d->name);
+		add_opt_str(b, "name_ja", d->name_ja);
+		add_opt_str(b, "icon", d->icon);
+		if (d->browser) {
+			json_builder_set_member_name(b, "browser");
+			json_builder_add_boolean_value(b, TRUE);
+		}
+		json_builder_end_object(b);
+	}
+	json_builder_end_object(b);
 	json_builder_end_object(b);
 	json_builder_end_object(b);
 	char *s = wg_json_finish(b);
