@@ -1,3 +1,19 @@
+whitegate (0.3.3) trixie; urgency=medium
+
+  * whitegated の CPU 使用を減らした（数十秒ごとに CPU が上がっていた）。
+    動き（通信の許可・拒否と記録）は 0.3.2 と同じ。
+    - conntrack の表を読むたびに、カーネルが nf_conntrack_buckets（多い
+      PC では 262144）のバケットをすべてたどっていた。16384 に減らす
+      （それより小さければそのまま）。
+    - IPv4 と IPv6 の表を別々に読まず、一度に読む。
+    - 通信量の記録は、変わっていなければ保存しない。
+    - ソケットからプロセスを探すとき、最近見つかったプロセスを先に見る。
+    MacBook (2015) で、1 分あたりの CPU 時間が約 6 割減った。
+  * 画面・コマンド・RenkuOS 版・Gershwin 版は 0.3.2 と同じ。Mac 版は版の
+    番号だけ 0.3.3 にした。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Sat, 26 Dec 2026 02:30:00 +0900
+
 whitegate (0.3.2) trixie; urgency=medium
 
   * whitegated の起動を軽くした（遅い PC で、起動にかかる時間を約半分、
