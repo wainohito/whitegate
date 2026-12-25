@@ -255,13 +255,21 @@ void wg_store_clear(void) {
 	wg_store_save();
 }
 
+/* Every 30 seconds, and at the end: written only when a record changed
+ * since it was last written (some 200 KB, flushed to the disk). */
 void wg_store_save(void) {
+	static guint saved = 0;
+	if (generation == saved) {
+		return;
+	}
 	load();
 	char *s = wg_store_json();
 	GError *err = NULL;
 	if (!g_file_set_contents_full(path, s, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, &err)) {
 		g_warning("could not save %s: %s", path, err->message);
 		g_error_free(err);
+	} else {
+		saved = generation;
 	}
 	g_free(s);
 }

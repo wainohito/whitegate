@@ -101,6 +101,58 @@ static int search_uid(uint32_t inode, uid_t uid) {
 	return found;
 }
 
+/* The programs that opened the last sockets looked up: most new
+ * connections come from the same few (a browser, a mail program), and
+ * their sockets are looked for there before all of /proc is read again
+ * (some 1500 links on a desktop, for each new connection). */
+#define RECENT 8
+static int recent[RECENT];
+
+static void remember(int pid) {
+	int i = 0;
+	while (i < RECENT - 1 && recent[i] != pid) {
+		i++;
+	}
+	memmove(recent + 1, recent, i * sizeof(int));
+	recent[0] = pid;
+}
+
+static bool owns(int pid, const char *want) {
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/%d/fd", pid);
+	DIR *fds = opendir(path);
+	if (!fds) {
+		return false;
+	}
+	bool found = false;
+	struct dirent *f;
+	while (!found && (f = readdir(fds))) {
+		if (f->d_name[0] == '.') {
+			continue;
+		}
+		char link[400], target[64];
+		snprintf(link, sizeof(link), "%s/%s", path, f->d_name);
+		const ssize_t n = readlink(link, target, sizeof(target) - 1);
+		if (n > 0) {
+			target[n] = 0;
+			found = strcmp(target, want) == 0;
+		}
+	}
+	closedir(fds);
+	return found;
+}
+
+static int search_recent(uint32_t inode) {
+	char want[32];
+	snprintf(want, sizeof(want), "socket:[%u]", inode);
+	for (int i = 0; i < RECENT && recent[i]; i++) {
+		if (owns(recent[i], want)) {
+			return recent[i];
+		}
+	}
+	return 0;
+}
+
 static int pid_of(uint32_t inode) {
 	if (inode_pid) {
 		gpointer v;
@@ -108,10 +160,21 @@ static int pid_of(uint32_t inode) {
 			return GPOINTER_TO_INT(v);
 		}
 	}
+	int pid = search_recent(inode);
+	if (pid) {
+		remember(pid);
+		if (inode_pid) {
+			g_hash_table_insert(inode_pid, GUINT_TO_POINTER(inode), GINT_TO_POINTER(pid));
+		}
+		return pid;
+	}
 	scan();
 	gpointer v;
-	return g_hash_table_lookup_extended(inode_pid, GUINT_TO_POINTER(inode), NULL, &v)
-		? GPOINTER_TO_INT(v) : 0;
+	if (g_hash_table_lookup_extended(inode_pid, GUINT_TO_POINTER(inode), NULL, &v)) {
+		remember(GPOINTER_TO_INT(v));
+		return GPOINTER_TO_INT(v);
+	}
+	return 0;
 }
 
 static char *read_file(const char *path, gsize *len) {

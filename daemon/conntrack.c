@@ -328,12 +328,11 @@ static void poll_table(void) {
 	generation++;
 	local_lookups = 0;
 	refresh_locals();
-	const uint32_t families[] = { AF_INET, AF_INET6 };
-	for (int i = 0; i < 2; i++) {
-		uint32_t family = families[i];
-		if (nfct_query(dump, NFCT_Q_DUMP, &family) < 0 && errno != ENOENT) {
-			g_warning("conntrack dump: %s", g_strerror(errno));
-		}
+	/* Both families in one dump: the kernel walks every bucket of its table
+	 * for each dump, whatever family is asked for. */
+	uint32_t family = AF_UNSPEC;
+	if (nfct_query(dump, NFCT_Q_DUMP, &family) < 0 && errno != ENOENT) {
+		g_warning("conntrack dump: %s", g_strerror(errno));
 	}
 	baseline = false;
 	/* Gone without a word (an event lost): what came after the last poll is
@@ -418,6 +417,30 @@ void wg_ct_usage_json(JsonBuilder *b) {
 	json_builder_end_object(b);
 }
 
+/* A dump walks every bucket of the kernel's table, used or not: with 8 GB
+ * of memory the kernel makes 262144 of them, for the few dozen connections
+ * of a desktop, and the walk was most of whitegated's work. Made smaller
+ * (only ever smaller): still room for tens of thousands of connections
+ * (the table's limit, nf_conntrack_max, stays as it was). */
+#define CT_BUCKETS 16384
+
+static void fewer_buckets(void) {
+	const char *path = "/proc/sys/net/netfilter/nf_conntrack_buckets";
+	char *s = NULL;
+	if (!g_file_get_contents(path, &s, NULL, NULL)) {
+		return;
+	}
+	const gint64 now = g_ascii_strtoll(s, NULL, 10);
+	g_free(s);
+	if (now <= CT_BUCKETS) {
+		return;
+	}
+	FILE *f = fopen(path, "w");
+	if (!f || fprintf(f, "%d\n", CT_BUCKETS) < 0 || fclose(f) != 0) {
+		g_message("conntrack: the table stays at %" G_GINT64_FORMAT " buckets: %s", now, g_strerror(errno));
+	}
+}
+
 static void accounting_on(void) {
 	const char *path = "/proc/sys/net/netfilter/nf_conntrack_acct";
 	if (!g_file_test(path, G_FILE_TEST_EXISTS)) {
@@ -440,6 +463,7 @@ bool wg_ct_start(void) {
 	notes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, note_free);
 	locals = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	accounting_on();
+	fewer_buckets();
 	dump = nfct_open(CONNTRACK, 0);
 	events = nfct_open(CONNTRACK, NF_NETLINK_CONNTRACK_NEW | NF_NETLINK_CONNTRACK_DESTROY);
 	if (!dump || !events) {
