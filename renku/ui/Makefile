@@ -1,22 +1,20 @@
 # WhiteGate's window, questions and Deskbar icon for RenkuOS (cross-built).
 include ../cross.mk
 BUILD ?= ../../../build
-SYSROOT ?= $(HOME)/renkuapp/whitegate/sysroot
-TOOLS = $(GEN)/objects/linux/x86_64/release/tools
-PKGCONFIG = PKG_CONFIG_SYSROOT_DIR=$(SYSROOT)/sys PKG_CONFIG_LIBDIR=$(SYSROOT)/root/develop/lib/pkgconfig pkg-config
-DEPS_CFLAGS := $(shell $(PKGCONFIG) --cflags json-glib-1.0)
-DEPS_LIBS := $(shell $(PKGCONFIG) --libs json-glib-1.0)
+TOOLS = $(HOST_TOOLS)
+DEPS_CFLAGS := $(call pkg_cflags,json-glib-1.0)
+DEPS_LIBS := $(call pkg_libs,json-glib-1.0)
 PRIVATE = $(HDR)/private
 CXXFLAGS = -std=gnu++17 -O2 -g -Wall -Wextra -Wno-unused-parameter $(DEPS_CFLAGS) $(HAIKU_INC) \
-	-idirafter $(PRIVATE)/interface -idirafter $(PRIVATE)/shared -I$(OBJ)
+	-idirafter $(PRIVATE)/interface -idirafter $(PRIVATE)/shared \
+	-idirafter $(RENKU_SRC)/headers/private/app -I$(OBJ)
 CFLAGS = -std=gnu11 -O2 -g -Wall $(HAIKU_INC)
 OBJ = $(BUILD)/ui
-SRCS = App.cpp MainWindow.cpp Pages.cpp QuestionWindow.cpp Widgets.cpp Strings.cpp Json.cpp Icons.cpp Names.cpp DeskbarView.cpp Dialogs.cpp
+SRCS = App.cpp MainWindow.cpp Pages.cpp QuestionWindow.cpp Widgets.cpp Strings.cpp Json.cpp Icons.cpp Names.cpp DeskbarView.cpp Dialogs.cpp Service.cpp
 OBJS = $(SRCS:%.cpp=$(OBJ)/%.o) $(OBJ)/wgclient.o
 
 $(BUILD)/WhiteGate: $(OBJS) $(OBJ)/WhiteGate.rsrc
-	$(CROSS_CXX) $(OBJS) $(HAIKU_LDFLAGS) -L$(DEVEL)/lib -L$(SYSROOT)/root/develop/lib \
-		-Wl,-rpath-link,$(SYSROOT)/root/develop/lib $(DEPS_LIBS) \
+	$(CROSS_CXX) $(OBJS) $(HAIKU_LDFLAGS) $(DEPS_LDFLAGS) $(DEPS_LIBS) \
 		-lcolumnlistview -lbe -lnetwork -lgcc_s -Wl,--export-dynamic -o $@
 	$(TOOLS)/xres -o $@ $(OBJ)/WhiteGate.rsrc
 

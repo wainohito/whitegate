@@ -1,9 +1,13 @@
-# WhiteGate personal firewall: started early, before the network is
-# configured, so that the first connections are seen too. Stopped
-# cleanly, it lets everything through; after a crash it is started again,
-# and meanwhile connections go out but none come in (the kernel's
-# network/policy module).
+# WhiteGate personal firewall. It is not started unless the person wants it
+# from the start on ("Start with the computer" in WhiteGate's File menu):
+# otherwise WhiteGate starts it when it is opened (ui/Service.cpp).
+#
+# Then it is started early, before the network is configured, so that the
+# first connections are seen too. Stopped cleanly, it lets everything
+# through; after a crash it is started again, and meanwhile connections go
+# out but none come in (the kernel's network/policy module).
 service x-vnd.WhiteGate-daemon {
 	launch /boot/system/bin/whitegated
 	no_safemode
+	if file_exists /boot/system/settings/whitegate/autostart
 }

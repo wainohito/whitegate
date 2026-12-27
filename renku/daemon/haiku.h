@@ -33,6 +33,9 @@ const char *wg_policy_state(void);
 /* Stopping cleanly: everything is let through, as with no WhiteGate. */
 void wg_policy_stop(void);
 
+/* whitegated.c: ends, as on SIGTERM. */
+void wg_quit(void);
+
 /* ipc.c */
 /* Opens whitegated's port; false if it can't (another one runs). */
 bool wg_ipc_init(void);

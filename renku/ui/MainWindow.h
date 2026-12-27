@@ -7,6 +7,7 @@
 
 class BButton;
 class BMenuField;
+class BMenuItem;
 class BMessageRunner;
 class BStringView;
 class BTabView;
@@ -38,6 +39,7 @@ private:
 	Paragraph *fBannerTitle;
 	Paragraph *fBannerText;
 	BMenuField *fMode;
+	BMenuItem *fAutostart;
 	BButton *fStart;
 	BTabView *fTabs;
 	LogPage *fApps;

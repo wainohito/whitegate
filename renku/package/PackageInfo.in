@@ -1,6 +1,6 @@
 name			whitegate
 version			@VERSION@-@REV@
-architecture	x86_64
+architecture	@ARCH@
 summary			"A personal firewall that asks before apps connect"
 description		"WhiteGate watches the connections programs make. A connection the \
 rules don't allow yet is held while a window asks whether to allow it; the \
@@ -26,9 +26,5 @@ provides {
 requires {
 	haiku
 	net_policy >= 1
-	glib2
-	glib_networking
-	json_glib
-	libsoup3
-	libpsl
+	@REQUIRES@
 }

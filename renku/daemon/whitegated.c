@@ -40,6 +40,10 @@ static gboolean on_quit(gpointer data) {
 	return G_SOURCE_REMOVE;
 }
 
+void wg_quit(void) {
+	g_main_loop_quit(loop);
+}
+
 int main(int argc, char **argv) {
 	openlog("whitegated", LOG_PID, LOG_DAEMON);
 	g_log_set_default_handler(to_syslog, NULL);

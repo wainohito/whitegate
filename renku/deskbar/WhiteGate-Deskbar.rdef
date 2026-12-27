@@ -1,0 +1,4 @@
+/* The Deskbar icon of 32-bit RenkuOS: a file of its own, built with gcc 2. */
+resource app_signature "application/x-vnd.WhiteGate-Deskbar";
+
+resource app_flags B_BACKGROUND_APP;

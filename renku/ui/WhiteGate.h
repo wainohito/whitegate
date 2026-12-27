@@ -20,7 +20,9 @@ enum {
 	/* To a question's window: answered elsewhere, or its time is up. */
 	MSG_QUESTION_DONE = 'wgQd',
 	/* Open the main window: "page" (apps, system, now, listen). */
-	MSG_SHOW_MAIN = 'wgSm'
+	MSG_SHOW_MAIN = 'wgSm',
+	/* End WhiteGate, its service too (asks first). */
+	MSG_QUIT_ALL = 'wgQa'
 };
 
 /* Set when the program is asked to end (the computer shuts down): its

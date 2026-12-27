@@ -1,16 +1,26 @@
 /* WhiteGate in the Deskbar: its state at a glance, and a menu to open the
- * window or pause. Runs inside the Deskbar (loaded from WhiteGate's own
- * program file). */
+ * window, pause or quit. Runs inside the Deskbar, loaded from WhiteGate's
+ * own program file; on 32-bit, where the Deskbar is a gcc 2 program, from
+ * WhiteGate-Deskbar (../deskbar), so this file is compiled by gcc 2 too. */
 #ifndef WG_DESKBAR_VIEW_H
 #define WG_DESKBAR_VIEW_H
 
 #include <String.h>
 #include <View.h>
 
+#if __GNUC__ < 3
+#define override
+#endif
+
 class BBitmap;
 class BMessageRunner;
 
 #define WG_DESKBAR_NAME "WhiteGate"
+#ifdef __i386__
+#define WG_DESKBAR_SIGNATURE "application/x-vnd.WhiteGate-Deskbar"
+#else
+#define WG_DESKBAR_SIGNATURE "application/x-vnd.WhiteGate"
+#endif
 
 class DeskbarView : public BView {
 public:
@@ -34,7 +44,9 @@ private:
 	int32 fWaiting;	/* questions not answered yet */
 };
 
-/* Puts WhiteGate's item in the Deskbar, if it isn't there yet. */
+/* Puts WhiteGate's item in the Deskbar, if it isn't there yet. It is there
+ * while WhiteGate runs: the Deskbar doesn't keep it. */
 void InstallDeskbarItem();
+void RemoveDeskbarItem();
 
 #endif

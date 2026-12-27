@@ -9,7 +9,7 @@
 
 char *wg_json_quote(const char *s) {
 	const size_t n = strlen(s);
-	char *out = malloc(n * 6 + 3), *o = out;
+	char *out = (char *)malloc(n * 6 + 3), *o = out;
 	if (!out) {
 		return NULL;
 	}
@@ -57,7 +57,7 @@ int wg_call(const char *method, const char *args, char **result, bigtime_t timeo
 	}
 	char *quoted = wg_json_quote(method);
 	const size_t size = strlen(quoted) + (args ? strlen(args) : 2) + 64;
-	char *request = malloc(size);
+	char *request = (char *)malloc(size);
 	snprintf(request, size, "{\"method\":%s,\"args\":%s,\"reply\":%d}", quoted,
 		args && *args ? args : "[]", (int)reply);
 	free(quoted);
@@ -74,7 +74,7 @@ int wg_call(const char *method, const char *args, char **result, bigtime_t timeo
 		if (n < 0) {
 			break;
 		}
-		char *grown = realloc(answer, length + n + 1);
+		char *grown = (char *)realloc(answer, length + n + 1);
 		if (!grown) {
 			break;
 		}

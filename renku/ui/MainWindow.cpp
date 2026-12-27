@@ -20,6 +20,7 @@
 
 #include "Names.h"
 #include "Pages.h"
+#include "Service.h"
 #include "Strings.h"
 #include "WhiteGate.h"
 #include "Widgets.h"
@@ -31,7 +32,8 @@ enum {
 	MSG_START = 'mSta',
 	MSG_CLEAR = 'mClr',
 	MSG_PAGE = 'mPag',
-	MSG_HELP = 'mHlp'
+	MSG_HELP = 'mHlp',
+	MSG_AUTOSTART = 'mAut'
 };
 
 /* Tells the window when another page is chosen. */
@@ -58,9 +60,15 @@ MainWindow::MainWindow()
 	file->AddItem(new BMenuItem(T("Refresh"), new BMessage(MSG_REFRESH), 'R'));
 	file->AddItem(new BMenuItem(T("Clear the record…"), new BMessage(MSG_CLEAR)));
 	file->AddSeparatorItem();
-	/* Close, not Quit as in the Debian version: the window shares its
-	 * program with the part that asks (B_SINGLE_LAUNCH), which must stay. */
+	fAutostart = new BMenuItem(T("Start with the computer"), new BMessage(MSG_AUTOSTART));
+	fAutostart->SetMarked(Autostart());
+	file->AddItem(fAutostart);
+	file->AddSeparatorItem();
+	/* Closing the window leaves the program, which asks (B_SINGLE_LAUNCH). */
 	file->AddItem(new BMenuItem(T("Close"), new BMessage(B_QUIT_REQUESTED), 'W'));
+	BMenuItem *quit = new BMenuItem(T("Quit WhiteGate…"), new BMessage(MSG_QUIT_ALL), 'Q');
+	quit->SetTarget(be_app);
+	file->AddItem(quit);
 	bar->AddItem(file);
 	BMenu *help = new BMenu(Japanese() ? "ヘルプ" : "Help");
 	help->AddItem(new BMenuItem(Japanese() ? "WhiteGate のヘルプ" : "WhiteGate Help", new BMessage(MSG_HELP)));
@@ -153,7 +161,7 @@ void MainWindow::_Refresh() {
 	if (!s) {
 		fModeNow = "";
 		SetParagraph(fBannerTitle, T("The WhiteGate service isn't running."));
-		SetParagraph(fBannerText, T("It starts with the system. Restart the computer to start it again."));
+		SetParagraph(fBannerText, T("It is started again in a moment. If it isn't, quit WhiteGate and open it again."));
 		fIcon->SetBitmap(StatusBitmap("stop", 20));
 		fMode->SetEnabled(false);
 		return;
@@ -331,6 +339,12 @@ void MainWindow::MessageReceived(BMessage *message) {
 	case MSG_START:
 		_StartProtecting();
 		break;
+	case MSG_AUTOSTART:
+		if (!SetAutostart(!Autostart())) {
+			Warn(T("The setting couldn't be changed:"));
+		}
+		fAutostart->SetMarked(Autostart());
+		break;
 	case MSG_CLEAR:
 		_ClearLog();
 		break;
@@ -344,6 +358,7 @@ void MainWindow::MessageReceived(BMessage *message) {
 	}
 	case MSG_SHOW_MAIN:
 		ShowPage(message->GetString("page", NULL));
+		fAutostart->SetMarked(Autostart());
 		if (IsHidden()) {
 			Show();
 		}

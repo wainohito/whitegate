@@ -24,6 +24,7 @@
 #include <unistd.h>
 
 #define ASK_SECS 30
+#define WG_PROGRAM "/boot/system/bin/whitegated"
 /* "Allow this once": the same question isn't asked again for this long. */
 #define ONCE_SECS 60
 /* Places listed in one question, at most (more are held all the same). */
@@ -259,6 +260,13 @@ static void on_question(const net_policy_question *q) {
 	WgProc *p = wg_proc_for_team(q->team);
 	if (!p) {
 		p = wg_proc_unknown(0, false); /* gone already */
+	}
+	if (out && p->exe && strcmp(p->exe, WG_PROGRAM) == 0) {
+		/* whitegate-fetch, for whitegated (team.cpp names a helper among
+		 * the libraries by the program that started it). */
+		wg_proc_free(p);
+		send_verdict(q, true, 0);
+		return;
 	}
 	const char *dns = wg_dns_name(t.family, t.remote);
 	const uint32 keep = wg_rules_resting() ? RESTING_SECS : RULE_SECS;

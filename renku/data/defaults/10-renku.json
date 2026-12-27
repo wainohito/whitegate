@@ -1,5 +1,5 @@
 {
-  "_comment": "WhiteGate's rules for the RenkuOS base system, used at the first start. Keys name a program's path or a package (package:NAME). Name lookups (DNS) and getting an address (DHCP) are always let through. Browsers (WebPositive; Firefox, by its package), mail (mail_daemon does the sending and fetching) and printing to the local network are allowed. Sharing, remote login (sshd) and the like are not here on purpose: the person allows them.",
+  "_comment": "WhiteGate's rules for the RenkuOS base system, used at the first start. Keys name a program's path or a package (package:NAME). Name lookups (DNS) and getting an address (DHCP) are always let through. Browsers (WebPositive; Firefox and R Chromium, by their packages), TubeView (32-bit images for the VAIO P have it; the second path is its helper), mail (mail_daemon does the sending and fetching) and printing to the local network are allowed. Sharing, remote login (sshd) and the like are not here on purpose: the person allows them.",
   "apps": {
     "/boot/system/bin/pkgman": {
       "net": "internet",
@@ -34,6 +34,18 @@
       "ask": false
     },
     "package:firefox": {
+      "net": "internet",
+      "ask": false
+    },
+    "package:rchromium_x86": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/apps/TubeView": {
+      "net": "internet",
+      "ask": false
+    },
+    "/boot/system/data/TubeView/tubeview_helper.py": {
       "net": "internet",
       "ask": false
     },

@@ -455,7 +455,7 @@ static void add_watcher(port_id to, bool agent) {
 static void handle(const char *method, JsonArray *args, team_id sender, port_id to) {
 	static const char *const changes[] = { "ClearLog", "SetMode", "StartProtection", "SetAppRule",
 		"SetHostRule", "SetServiceRule", "ForgetRule", "Answer", "SetAdblock", "UpdateAdblock",
-		"SetEnabled", "Pause", "AllowFor", "RegisterAgent", NULL };
+		"SetEnabled", "Pause", "AllowFor", "RegisterAgent", "Quit", NULL };
 	for (int i = 0; changes[i]; i++) {
 		if (strcmp(method, changes[i]) == 0 && !may_change(sender)) {
 			reply_error(to, "NotAllowed", "Only WhiteGate's own programs can change WhiteGate.");
@@ -580,6 +580,8 @@ static void handle(const char *method, JsonArray *args, team_id sender, port_id 
 		json = sockets_json(false);
 	} else if (strcmp(method, "GetListeners") == 0) {
 		json = sockets_json(true);
+	} else if (strcmp(method, "Quit") == 0) {
+		wg_quit();
 	} else if (strcmp(method, "ClearLog") == 0) {
 		wg_store_clear();
 		wg_dbus_changed("log");

@@ -27,7 +27,7 @@ WhiteGate shows itself in English, or in Japanese on a Japanese desktop.
 
 For the Mac there is **WhiteGate Lite**, a light version: it shows which program connects where and manages who may connect from outside, but does not block outgoing connections. See [macos/README.md](macos/README.md).
 
-There is also a **RenkuOS version** (from 0.3.0, an x86_64 hpkg). See "RenkuOS" below.
+There is also a **RenkuOS version** (hpkgs for x86_64 and 32-bit x86_gcc2). See "RenkuOS" below.
 
 ## What it runs on
 
@@ -125,6 +125,29 @@ How it differs from the Linux version:
   badly; it is not protection against viruses or malware.
 - Commands don't need `sudo` (`whitegatectl status` and so on).
 - The sources are in [renku/](renku/).
+
+#### 32-bit (i386, x86_gcc2)
+
+On 32-bit RenkuOS, use `whitegate-0.3.3-1-x86_gcc2.hpkg`. Like the 64-bit
+version, it needs **main from December 11, 2026 or later**.
+
+```sh
+pkgman install ./whitegate-0.3.3-1-x86_gcc2.hpkg
+```
+
+pkgman gets GLib and JSON-GLib (`glib2_x86`, `json_glib_x86`) from HaikuPorts.
+
+This version **does nothing until you open it**. Open WhiteGate in the
+Applications menu: it starts watching, and its icon appears in the Deskbar.
+
+- Closing the window leaves it watching. To end it, choose Quit WhiteGate…
+  in the File menu or from the Deskbar icon. Nothing is stopped while it
+  isn't running.
+- To have it watch from the start of the computer on, choose Start with the
+  computer in the File menu (it starts at boot only if
+  `/boot/system/settings/whitegate/autostart` exists).
+- Once it protects, connections from outside are refused until you allow
+  them. If you use SSH or the like, allow it in Open to Others.
 
 ## Getting started
 

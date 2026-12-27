@@ -17,10 +17,10 @@
 #include <string.h>
 #include <time.h>
 
-#include "Json.h"
 #include "../common/wgclient.h"
-#include "Strings.h"
 #include "WhiteGate.h"
+
+extern const char *T(const char *english); /* Strings.h */
 
 enum {
 	MSG_POLL = 'dPol',
@@ -28,6 +28,45 @@ enum {
 	MSG_PAUSE = 'dPau',
 	MSG_RESUME = 'dRes'
 };
+
+/* What the icon needs of whitegated's answers, without a JSON library (gcc 2
+ * has none): the text or number after "KEY":, and an array's length. */
+static const char *after(const char *json, const char *key) {
+	BString quoted("\"");
+	quoted << key << "\":";
+	const char *at = json ? strstr(json, quoted.String()) : NULL;
+	return at ? at + quoted.Length() : NULL;
+}
+
+static BString text(const char *json, const char *key) {
+	const char *at = after(json, key);
+	if (at == NULL || *at != '"') {
+		return BString();
+	}
+	return BString(at + 1, strcspn(at + 1, "\""));
+}
+
+static int32 count(const char *json) {
+	int32 depth = 0, n = 0;
+	bool quoted = false;
+	for (const char *p = json ? json : ""; *p; p++) {
+		if (quoted) {
+			if (*p == '\\' && p[1]) {
+				p++;
+			} else if (*p == '"') {
+				quoted = false;
+			}
+		} else if (*p == '"') {
+			quoted = true;
+		} else if (*p == '{' || *p == '[') {
+			n += *p == '{' && depth == 1;
+			depth++;
+		} else if (*p == '}' || *p == ']') {
+			depth--;
+		}
+	}
+	return n;
+}
 
 DeskbarView::DeskbarView(BRect frame)
 		: BView(frame, WG_DESKBAR_NAME, B_FOLLOW_NONE, B_WILL_DRAW) {
@@ -60,7 +99,7 @@ BArchivable *DeskbarView::Instantiate(BMessage *archive) {
 status_t DeskbarView::Archive(BMessage *archive, bool deep) const {
 	status_t status = BView::Archive(archive, deep);
 	if (status == B_OK) {
-		status = archive->AddString("add_on", WG_APP_SIGNATURE);
+		status = archive->AddString("add_on", WG_DESKBAR_SIGNATURE);
 	}
 	if (status == B_OK) {
 		status = archive->AddString("class", "DeskbarView");
@@ -108,20 +147,19 @@ void DeskbarView::_Poll() {
 	bool paused = false;
 	int32 waiting = 0;
 	if (wg_call("GetStatus", NULL, &result, 500000) == WG_OK) {
-		Json s(result);
-		mode = Str(s.Object(), "mode");
-		paused = Int(s.Object(), "paused_until") > 0;
+		mode = text(result, "mode");
+		const char *until = after(result, "paused_until");
+		paused = until && atoll(until) > 0;
 		/* Nothing can be stopped (see MainWindow): shown as a mode of its own. */
-		const char *policy = Str(s.Object(), "policy");
-		if (mode != "off" && *policy && strcmp(policy, "ok") != 0) {
+		const BString policy = text(result, "policy");
+		if (mode != "off" && policy != "" && policy != "ok") {
 			mode = "!";
 		}
 	}
 	free(result);
 	result = NULL;
-	if (!mode.IsEmpty() && wg_call("GetPending", NULL, &result, 500000) == WG_OK) {
-		Json p(result);
-		waiting = (int32)Len(p.Array());
+	if (mode.Length() > 0 && wg_call("GetPending", NULL, &result, 500000) == WG_OK) {
+		waiting = count(result);
 	}
 	free(result);
 	if (mode != fMode || paused != fPaused || waiting != fWaiting) {
@@ -131,7 +169,7 @@ void DeskbarView::_Poll() {
 		Invalidate();
 		BString tip(T("WhiteGate"));
 		tip << ": ";
-		if (fMode.IsEmpty()) {
+		if (fMode.Length() == 0) {
 			tip << T("The WhiteGate service isn't running.");
 		} else if (fMode == "!") {
 			tip << T("Not protecting: this system can't hold connections.");
@@ -159,7 +197,7 @@ void DeskbarView::Draw(BRect) {
 	 * recording only or paused, red off or not running; orange while a
 	 * question waits. */
 	rgb_color dot;
-	if (fMode.IsEmpty() || fMode == "off" || fMode == "!") {
+	if (fMode.Length() == 0 || fMode == "off" || fMode == "!") {
 		dot = make_color(0xd0, 0x30, 0x30);
 	} else if (fWaiting > 0) {
 		dot = make_color(0xf0, 0x90, 0x10);
@@ -182,7 +220,7 @@ void DeskbarView::MouseDown(BPoint where) {
 	BString open(T("WhiteGate"));
 	open << "…";
 	menu->AddItem(new BMenuItem(open.String(), new BMessage(MSG_OPEN)));
-	if (!fMode.IsEmpty() && fMode != "off" && fMode != "log") {
+	if (fMode.Length() > 0 && fMode != "off" && fMode != "log") {
 		menu->AddSeparatorItem();
 		if (fPaused) {
 			menu->AddItem(new BMenuItem(T("Protect again now"), new BMessage(MSG_RESUME)));
@@ -190,6 +228,8 @@ void DeskbarView::MouseDown(BPoint where) {
 			menu->AddItem(new BMenuItem(T("Pause for 15 minutes"), new BMessage(MSG_PAUSE)));
 		}
 	}
+	menu->AddSeparatorItem();
+	menu->AddItem(new BMenuItem(T("Quit WhiteGate…"), new BMessage(MSG_QUIT_ALL)));
 	menu->SetTargetForItems(this);
 	ConvertToScreen(&where);
 	BRect area(where.x - 2, where.y - 2, where.x + 2, where.y + 2);
@@ -205,12 +245,15 @@ void DeskbarView::MessageReceived(BMessage *message) {
 		be_roster->Launch(WG_APP_SIGNATURE);
 		break;
 	case MSG_PAUSE:
-		Change("Pause", "[900]");
+	case MSG_RESUME: {
+		char *result = NULL;
+		wg_call("Pause", message->what == MSG_PAUSE ? "[900]" : "[0]", &result, 2000000);
+		free(result);
 		_Poll();
 		break;
-	case MSG_RESUME:
-		Change("Pause", "[0]");
-		_Poll();
+	}
+	case MSG_QUIT_ALL:
+		BMessenger(WG_APP_SIGNATURE).SendMessage(MSG_QUIT_ALL);
 		break;
 	default:
 		BView::MessageReceived(message);
@@ -221,13 +264,18 @@ extern "C" _EXPORT BView *instantiate_deskbar_item(float maxWidth, float maxHeig
 	return new DeskbarView(BRect(0, 0, maxHeight - 1, maxHeight - 1));
 }
 
+#ifndef WG_DESKBAR_ADDON
 void InstallDeskbarItem() {
 	BDeskbar deskbar;
-	if (deskbar.HasItem(WG_DESKBAR_NAME)) {
+	if (!deskbar.IsRunning() || deskbar.HasItem(WG_DESKBAR_NAME)) {
 		return;
 	}
-	app_info info;
-	if (be_app->GetAppInfo(&info) == B_OK) {
-		deskbar.AddItem(&info.ref);
-	}
+	const float height = deskbar.MaxItemHeight();
+	DeskbarView view(BRect(0, 0, height - 1, height - 1));
+	deskbar.AddItem(&view);
 }
+
+void RemoveDeskbarItem() {
+	BDeskbar().RemoveItem(WG_DESKBAR_NAME);
+}
+#endif

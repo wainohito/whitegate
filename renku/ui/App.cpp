@@ -1,6 +1,7 @@
 /* WhiteGate on RenkuOS: one program for the window and the questions.
- * Started at login with --agent, it only asks (no window); opened from
- * the Deskbar or Tracker, it shows its window too. */
+ * Opened from the Deskbar or Tracker, it starts whitegated if need be
+ * (Service.h) and shows its window; started at login with --agent (only if
+ * the person chose so), it only asks. Quit from its menu, both end. */
 #include <Application.h>
 #include <MessageRunner.h>
 #include <Roster.h>
@@ -13,8 +14,10 @@
 #include "Json.h"
 #include "MainWindow.h"
 #include "QuestionWindow.h"
+#include "Service.h"
 #include "Strings.h"
 #include "WhiteGate.h"
+#include "Widgets.h"
 #include "../common/wgclient.h"
 #include "../common/wgipc.h"
 
@@ -91,6 +94,10 @@ public:
 			break;
 		case MSG_CHECK_DAEMON:
 			_CheckDaemon();
+			InstallDeskbarItem(); /* the Deskbar may have started again */
+			break;
+		case MSG_QUIT_ALL:
+			_QuitAll();
 			break;
 		case MSG_QUESTION_CLOSED:
 			fQuestions.erase(message->GetUInt32("id", 0));
@@ -124,6 +131,7 @@ private:
 	/* whitegated started (again): it knows no one, so say again that
 	 * someone here can be asked, and ask what it is waiting on. */
 	void _CheckDaemon() {
+		EnsureDaemon();
 		const port_id daemon = find_port(WG_DAEMON_PORT_NAME);
 		if (daemon == fDaemon) {
 			return;
@@ -137,6 +145,19 @@ private:
 			}
 		}
 		_Changed("service");
+	}
+
+	void _QuitAll() {
+		if (!Confirm(BString(T("Quit WhiteGate?")) << "\n\n"
+				<< T("Until it is opened again, every program can connect anywhere, and nothing is recorded."),
+				T("Quit"), true)) {
+			return;
+		}
+		delete fCheck;
+		fCheck = NULL;
+		StopService();
+		RemoveDeskbarItem();
+		PostMessage(B_QUIT_REQUESTED);
 	}
 
 	void _Changed(const char *what) {
