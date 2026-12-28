@@ -1,7 +1,7 @@
 /* What is allowed: the mode, and a rule per program (outgoing) and per
  * service (incoming), kept in rules.json in the state directory.
  *
- *   { "mode": "off" | "log" | "normal" | "hard",
+ *   { "mode": "off" | "log" | "inbound" | "normal" | "hard",
  *     "last_mode": the mode to go back to when turned on again,
  *     "apps": { APP: { "net": "internet" | "lan" | "none",
  *                      "ask": false,          // each new place asked
@@ -18,7 +18,11 @@
  * The first start (no rules.json) begins protecting at once, with the
  * rules the system ships: every *.json in DEFAULTS_DIR (the base system's
  * from WhiteGate, the desktop's own apps from the desktop's package), then
- * /etc/whitegate/defaults.d, in name order, the same form as rules.json.
+ * /etc/whitegate/defaults.d, in name order, the same form as rules.json
+ * (a "mode" there is the one to begin with, "normal" without one).
+ *
+ * "inbound": everything may go out (recorded), and what comes in is decided
+ * by the services' rules, without asking.
  *
  * Not kept: allowances for a while ("whitegatectl allow firefox 30m"), a
  * pause, and whether anyone is at the desktop to be asked. In normal mode,
@@ -53,6 +57,11 @@ static gint compare_names(gconstpointer a, gconstpointer b) {
 	return g_strcmp0(*(const char *const *)a, *(const char *const *)b);
 }
 
+bool wg_rules_valid_mode(const char *m) {
+	return strcmp(m, "off") == 0 || strcmp(m, "log") == 0 || strcmp(m, "inbound") == 0 ||
+		strcmp(m, "normal") == 0 || strcmp(m, "hard") == 0;
+}
+
 /* Each file's rules over the ones before (a later file may change one). */
 static void load_defaults(const char *dir) {
 	GDir *d = g_dir_open(dir, 0, NULL);
@@ -74,6 +83,10 @@ static void load_defaults(const char *dir) {
 		GError *err = NULL;
 		if (json_parser_load_from_file(parser, file, &err) && JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))) {
 			JsonObject *o = json_node_get_object(json_parser_get_root(parser));
+			const char *mode = json_object_get_string_member_with_default(o, "mode", "");
+			if (wg_rules_valid_mode(mode)) {
+				json_object_set_string_member(root, "mode", mode);
+			}
 			const char *kinds[] = { "apps", "services" };
 			for (int k = 0; k < 2; k++) {
 				if (!json_object_has_member(o, kinds[k])) {
@@ -117,7 +130,7 @@ void wg_rules_init(const char *dir) {
 		member_object(root, "apps");
 		member_object(root, "services");
 		wg_rules_save();
-		g_message("first start: protecting with the shipped rules");
+		g_message("first start: %s mode with the shipped rules", wg_rules_mode());
 	}
 	if (!json_object_has_member(root, "mode")) {
 		json_object_set_string_member(root, "mode", "log");
@@ -310,13 +323,19 @@ void wg_rules_forget(const char *app) {
 
 /* ---- deciding ----------------------------------------------------------- */
 
-/* Refuse instead of asking: strict mode, or no desktop session to ask on */
+/* Only what comes in is looked at. */
+static bool inbound_only(void) {
+	return strcmp(wg_rules_mode(), "inbound") == 0;
+}
+
+/* Refuse instead of asking: strict mode, only what comes in looked at, or
+ * no desktop session to ask on */
 static bool hard(void) {
-	return strcmp(wg_rules_mode(), "hard") == 0 || agents == 0;
+	return strcmp(wg_rules_mode(), "hard") == 0 || inbound_only() || agents == 0;
 }
 
 WgVerdict wg_decide_out(const WgProc *p, const WgTuple *t, const char *host) {
-	if (resting() || temporarily(p)) {
+	if (resting() || inbound_only() || temporarily(p)) {
 		return WG_ALLOW;
 	}
 	JsonObject *rule = find("apps", p);

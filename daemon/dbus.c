@@ -327,10 +327,6 @@ static void register_agent(GDBusConnection *c, const char *sender) {
 	wg_dbus_changed("mode");
 }
 
-static bool valid_mode(const char *m) {
-	return strcmp(m, "off") == 0 || strcmp(m, "log") == 0 || strcmp(m, "normal") == 0 || strcmp(m, "hard") == 0;
-}
-
 static void set_mode(const char *mode) {
 	wg_rules_set_mode(mode);
 	wg_rules_save();
@@ -339,13 +335,16 @@ static void set_mode(const char *mode) {
 	g_message("now in %s mode", mode);
 }
 
-/* Starting to protect: the rules made from what was seen in log mode.
+/* Starting to protect: the rules made from what was seen in log mode, or
+ * while only what comes in was looked at (then the services already have
+ * their rules, and the record holds refused attempts: they stay as they are).
  * Every program seen is allowed as it was used (only the local network,
  * if it talked to nothing else); a service others reached keeps being
  * reachable, and one in use right now (a remote login) too; the services
  * that find devices and get addresses stay open to the local network; any
  * other service waiting for connections asks first. */
 static void start_protection(const char *mode) {
+	const bool inbound = strcmp(wg_rules_mode(), "inbound") == 0;
 	JsonParser *parser = json_parser_new();
 	char *log = wg_store_json();
 	if (json_parser_load_from_data(parser, log, -1, NULL)) {
@@ -367,7 +366,7 @@ static void start_protection(const char *mode) {
 				} else if (!lan && strcmp(net, "lan") == 0) {
 					json_object_set_string_member(rule, "net", "internet");
 				}
-			} else {
+			} else if (!inbound) {
 				const bool had = wg_rules_service(app, false) != NULL;
 				JsonObject *rule = wg_rules_service(app, true);
 				const char *accept = json_object_get_string_member_with_default(rule, "accept", "none");
@@ -491,7 +490,7 @@ static void on_call(GDBusConnection *c, const char *sender, const char *path, co
 	} else if (strcmp(method, "SetMode") == 0 || strcmp(method, "StartProtection") == 0) {
 		const char *mode = NULL;
 		g_variant_get(params, "(&s)", &mode);
-		if (!valid_mode(mode)) {
+		if (!wg_rules_valid_mode(mode)) {
 			g_dbus_method_invocation_return_dbus_error(inv, "org.whitegate.Error.Invalid", "No such mode.");
 			return;
 		}

@@ -88,6 +88,7 @@ static void status(void) {
 	const char *mode = str(o, "mode");
 	const char *said = strcmp(mode, "off") == 0 ? "off"
 		: strcmp(mode, "log") == 0 ? "log mode (recording only)"
+		: strcmp(mode, "inbound") == 0 ? "stopping only connections from outside (nothing asked)"
 		: strcmp(mode, "hard") == 0 ? "strict (only what is allowed; nothing asked)"
 		: "protecting (asks on the desktop)";
 	printf("WhiteGate %s: %s\n", str(o, "version"), said);
@@ -241,6 +242,9 @@ static int usage(void) {
 		"       sudo whitegatectl disallow NAME\n"
 		"       sudo whitegatectl pause [TIME] | resume\n"
 		"       sudo whitegatectl on | off\n"
+		"       sudo whitegatectl mode log|inbound|normal|hard   (inbound: stops only what comes in)\n"
+		"       whitegatectl mode   (the mode now)\n"
+		"       sudo whitegatectl permit NAME   (allowed for good: package:wget, /usr/bin/curl)\n"
 		"       whitegatectl traffic [1h|24h|7d|30d] [apps|hosts] [--inside]\n"
 		"TIME: 30s, 10m, 2h (15m if not given)\n");
 	return 2;
@@ -288,6 +292,21 @@ int main(int argc, char **argv) {
 	} else if (strcmp(cmd, "resume") == 0) {
 		g_variant_unref(call("Pause", g_variant_new("(u)", 0), NULL));
 		printf("Protecting again.\n");
+	} else if (strcmp(cmd, "mode") == 0 && argc == 2) {
+		printf("%s\n", str(json_node_get_object(call_json("GetStatus")), "mode"));
+	} else if (strcmp(cmd, "mode") == 0 && argc >= 3) {
+		/* From a mode that lets everything out, what was recorded becomes
+		 * the first rules, as in the window. */
+		JsonNode *n = call_json("GetStatus");
+		const char *was = str(json_node_get_object(n), "mode");
+		const bool start = (strcmp(was, "log") == 0 || strcmp(was, "inbound") == 0) &&
+			(strcmp(argv[2], "normal") == 0 || strcmp(argv[2], "hard") == 0);
+		g_variant_unref(call(start ? "StartProtection" : "SetMode", g_variant_new("(s)", argv[2]), NULL));
+		status();
+	} else if (strcmp(cmd, "permit") == 0 && argc >= 3) {
+		g_variant_unref(call("SetAppRule", g_variant_new("(ss)", argv[2],
+			"{\"net\":\"internet\",\"ask\":false}"), NULL));
+		printf("%s is allowed.\n", argv[2]);
 	} else if (strcmp(cmd, "on") == 0 || strcmp(cmd, "off") == 0) {
 		g_variant_unref(call("SetEnabled", g_variant_new("(b)", strcmp(cmd, "on") == 0), NULL));
 		status();

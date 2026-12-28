@@ -142,6 +142,7 @@ typedef enum { WG_ALLOW, WG_REJECT, WG_ASK } WgVerdict;
 void wg_rules_init(const char *dir);
 void wg_rules_save(void);
 const char *wg_rules_mode(void);
+bool wg_rules_valid_mode(const char *mode);
 void wg_rules_set_mode(const char *mode);
 char *wg_rules_json(void);
 JsonObject *wg_rules_app(const char *app, bool create);

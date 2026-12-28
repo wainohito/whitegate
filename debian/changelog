@@ -1,3 +1,16 @@
+whitegate (0.4.0) trixie; urgency=medium
+
+  * 動作モード「外からだけ止める」（inbound）を追加した。外からの接続は
+    「外からの受け付け」の設定どおりに止め（確認はしない）、この
+    コンピュータからの通信は止めずに記録だけする。ここから保護を始めると、
+    記録した通信が最初の許可になる（止めた外からの接続は許可にならない）。
+  * 最初の起動のモードを defaults.d の "mode" で決められるようにした。
+    指定がなければ、これまでどおり保護から始まる。
+  * whitegatectl mode [log|inbound|normal|hard]（モードの表示と変更）と
+    whitegatectl permit NAME（ずっと許可する）を追加した。
+
+ -- wainohito <340108597+wainohito@users.noreply.github.com>  Mon, 28 Dec 2026 22:35:00 +0900
+
 whitegate (0.3.3) trixie; urgency=medium
 
   * whitegated の CPU 使用を減らした（数十秒ごとに CPU が上がっていた）。

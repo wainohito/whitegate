@@ -63,6 +63,7 @@ MainWindow::MainWindow(Client *client) : m_client(client) {
 	m_mode = new QComboBox(banner);
 	m_mode->addItem(T("Off"), "off");
 	m_mode->addItem(T("Log only"), "log");
+	m_mode->addItem(T("From outside only"), "inbound");
 	m_mode->addItem(T("Protect (ask first)"), "normal");
 	m_mode->addItem(T("Strict"), "hard");
 	modeRow->addWidget(m_mode);
@@ -158,7 +159,7 @@ void MainWindow::refresh() {
 	}
 	const QString mode = status.value("mode").toString();
 	m_mode->setCurrentIndex(qMax(0, m_mode->findData(mode)));
-	m_start->setVisible(mode == "log");
+	m_start->setVisible(mode == "log" || mode == "inbound");
 	const qint64 paused = (qint64)status.value("paused_until").toDouble();
 	if (mode == "off") {
 		m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxCritical).pixmap(20, 20));
@@ -173,6 +174,10 @@ void MainWindow::refresh() {
 		m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxInformation).pixmap(20, 20));
 		m_bannerTitle->setText(T("Log mode: recording only, nothing is blocked. Use the computer as usual for a while."));
 		m_bannerText->setText(T("Open the apps you use and check for software updates once. You can choose later what to allow."));
+	} else if (mode == "inbound") {
+		m_icon->setPixmap(style()->standardIcon(QStyle::SP_DialogApplyButton).pixmap(20, 20));
+		m_bannerTitle->setText(T("Connections from outside are stopped. What this computer sends is only recorded."));
+		m_bannerText->setText(T("Choose in Open to Others what others may reach."));
 	} else if (mode == "hard") {
 		m_icon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(20, 20));
 		m_bannerTitle->setText(T("Strict: only what is allowed can connect. Nothing is asked."));
@@ -238,7 +243,7 @@ void MainWindow::modeChosen() {
 		refresh();
 		return;
 	}
-	if (was == "log") {
+	if ((was == "log" || was == "inbound") && (mode == "normal" || mode == "hard")) {
 		startProtecting();
 		return;
 	}
@@ -263,7 +268,7 @@ void MainWindow::modeChosen() {
 
 void MainWindow::startProtecting() {
 	QString mode = m_mode->currentData().toString();
-	if (mode == "log") {
+	if (mode == "log" || mode == "inbound") {
 		mode = "normal";
 	}
 	QMessageBox ask(QMessageBox::Question, T("WhiteGate"), T("Start protecting with what was recorded?"),

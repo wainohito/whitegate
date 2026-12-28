@@ -37,3 +37,5 @@
 "WhiteGate didn't make the change: %@" = "WhiteGate \U306F\U5909\U66F4\U3057\U307E\U305B\U3093\U3067\U3057\U305F: %@";
 "OK" = "OK";
 "WhiteGate (%@) is not installed." = "WhiteGate (%@) \U304C\U30A4\U30F3\U30B9\U30C8\U30FC\U30EB\U3055\U308C\U3066\U3044\U307E\U305B\U3093\U3002";
+"From outside only" = "\U5916\U304B\U3089\U3060\U3051\U6B62\U3081\U308B";
+"Inbound" = "\U5916\U304B\U3089";

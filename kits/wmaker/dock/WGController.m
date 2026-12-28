@@ -6,8 +6,8 @@
 #define _(s) NSLocalizedString(s, nil)
 #define WHITEGATE @"/usr/bin/whitegate"
 
-// The modes, in the Mode submenu's order (tags 0..2)
-static NSString *const MODES[] = { @"log", @"normal", @"hard" };
+// The modes, in the Mode submenu's order (tags 0..3)
+static NSString *const MODES[] = { @"log", @"inbound", @"normal", @"hard" };
 
 @implementation WGController
 
@@ -37,8 +37,9 @@ static NSString *const MODES[] = { @"log", @"normal", @"hard" };
 
   NSMenu *mode = [self submenu:_(@"Mode") of:menu];
   [[self add:_(@"Record Only (block nothing)") action:@selector(setMode:) key:nil to:mode] setTag:0];
-  [[self add:_(@"Ask Before New Connections") action:@selector(setMode:) key:nil to:mode] setTag:1];
-  [[self add:_(@"Strict (only what is allowed)") action:@selector(setMode:) key:nil to:mode] setTag:2];
+  [[self add:_(@"From outside only") action:@selector(setMode:) key:nil to:mode] setTag:1];
+  [[self add:_(@"Ask Before New Connections") action:@selector(setMode:) key:nil to:mode] setTag:2];
+  [[self add:_(@"Strict (only what is allowed)") action:@selector(setMode:) key:nil to:mode] setTag:3];
   [self add:_(@"Turn WhiteGate Off") action:@selector(toggleOff:) key:nil to:mode];
 
   NSMenu *pause = [self submenu:_(@"Pause") of:menu];
@@ -114,6 +115,8 @@ static NSString *const MODES[] = { @"log", @"normal", @"hard" };
     fill = amber, label = _(@"Log only");
   } else if ([[status objectForKey:@"resting"] boolValue]) {
     fill = amber, label = _(@"Log only");
+  } else if ([mode isEqualToString:@"inbound"]) {
+    fill = green, label = _(@"Inbound"), check = YES;
   } else if ([mode isEqualToString:@"hard"]) {
     fill = red, label = _(@"Strict"), check = YES;
   } else {
@@ -179,7 +182,8 @@ static NSString *const MODES[] = { @"log", @"normal", @"hard" };
   }
   if (error == nil) {
     // Leaving log mode turns what was recorded into the first rules
-    BOOL start = [[self mode] isEqualToString:@"log"] && ![mode isEqualToString:@"log"];
+    BOOL start = ([[self mode] isEqualToString:@"log"] || [[self mode] isEqualToString:@"inbound"]) &&
+                 ([mode isEqualToString:@"normal"] || [mode isEqualToString:@"hard"]);
     error = [bus call:start ? @"StartProtection" : @"SetMode" string:mode];
   }
   [self report:error];
